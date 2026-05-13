@@ -10,7 +10,7 @@ Dự án này thực hiện phân tích chuyên sâu trên bộ dữ liệu **CD
 ## 📊 Dữ liệu (Dataset)
 Dữ liệu được trích xuất từ Hệ thống giám sát yếu tố rủi ro hành vi (BRFSS) của CDC năm 2015.
 - **Quy mô:** 253,680 dòng, 22 biến số (biến mục tiêu: `Diabetes_012`).
-- **Lưu ý:** Thư mục `data/` được đưa vào `.gitignore` do dung lượng lớn. Bạn có thể tải dữ liệu gốc từ link đính kèm phía trên.
+- **Lưu ý:** Thư mục `data/` được đưa vào `.gitignore` do dung lượng lớn. - **Lưu ý:** Thư mục `data/` được đưa vào `.gitignore` do dung lượng lớn. Bạn có thể tải bộ dữ liệu gốc (253.680 bản ghi) trực tiếp tại đây: [Kaggle - CDC Diabetes Health Indicators Dataset](https://www.kaggle.com/datasets/alexteboul/diabetes-health-indicators-dataset).
 
 ## 🛠 Công cụ và Thư viện
 Dự án được xây dựng hoàn toàn bằng ngôn ngữ **R** với các thư viện chuyên dụng cho khoa học dữ liệu:
