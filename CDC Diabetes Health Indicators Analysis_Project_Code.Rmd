@@ -1,0 +1,3798 @@
+---
+title: "Tong_hop_phan_tich"
+
+output: html_document
+date: "2026-01-23"
+---
+
+# Nhóm O
+
+--- **THÔNG TIN NHÓM** ---
+
+| **Họ và tên** | **MSSV** |
+| :--- | :--- | :--- | :--- |
+| Võ Nhật Tiến | 23280002 |
+| Đào Đức Thịnh | 23280010 |
+| Nguyễn Hà Quang Khắc Định | 23280014 |
+| Hoàng Bảo An | 23280035 | 
+| Nguyễn Phước Thịnh | 21110185 |
+
+
+
+```{r setup, include=FALSE}
+library(tidyverse)  # Bao gồm: dplyr, ggplot2, stringr, tibble, tidyr...
+library(scales)     # Định dạng số liệu trên biểu đồ
+library(reshape2)   # Biến đổi dạng bảng (melt/dcast)
+library(patchwork)  # Ghép biểu đồ (cú pháp +)
+library(gridExtra)  # Ghép biểu đồ (grid.arrange)
+library(ggpubr)     # Hỗ trợ vẽ biểu đồ sẵn sàng cho xuất bản
+
+library(psych)      # Thống kê mô tả (describe)
+library(corrplot)   # Vẽ ma trận tương quan
+library(rstatix)    # Kiểm định thống kê (pipe-friendly)
+library(car)        # Kiểm định đa cộng tuyến (VIF), ANOVA
+library(lsr)        # Tính Cramer's V, Eta-squared
+library(brant)      # Kiểm định Brant (cho mô hình hồi quy thứ bậc)
+
+library(caret)      # Quy trình huấn luyện mô hình tổng quát
+library(randomForest) # Thuật toán Rừng ngẫu nhiên
+library(e1071)      # SVM, tính độ nhọn/độ lệch (skewness/kurtosis)
+library(MASS)       # Hồi quy StepAIC, LDA...
+library(broom)      # Chuyển kết quả mô hình thành dataframe gọn gàng
+library(mgcv)       # Mô hình cộng tính tổng quát (GAM)
+library(nnet)       # Mạng nơ-ron và hồi quy Multinomial
+library(mlogit)     # Mô hình Logit (dữ liệu lựa chọn rời rạc)
+
+# Thiết lập theme mặc định cho biểu đồ
+theme_set(theme_minimal())
+```
+
+
+
+# EDA (Exploratory Data Analysis)
+## Mô tả Dữ liệu
+Bộ dữ liệu này là một tập con sạch (clean subset) từ hệ thống **BRFSS 2015** (Behavioral Risk Factor Surveillance System) của CDC Hoa Kỳ. Mục tiêu chính là dự đoán tình trạng bệnh tiểu đường dựa trên các chỉ số sức khỏe và thói quen sinh hoạt.
+
+* **Nguồn dữ liệu:** BRFSS 2015 (CDC Hoa Kỳ)
+* **Kích thước:** 253,680 dòng (quan sát) và 22 cột (biến)
+
+### Từ điển biến số (Variable Dictionary)
+
+#### 1. Biến mục tiêu (Target Variable)
+* **`Diabetes_012`**: Tình trạng bệnh tiểu đường.
+    * `0`: Không bị tiểu đường (No diabetes).
+    * `1`: Tiền tiểu đường (Pre-diabetes).
+    * `2`: Bị tiểu đường (Diabetes).
+
+#### 2. Các chỉ số sức khỏe (Health Conditions)
+Các biến nhị phân với giá trị: **0 = Không (No)**, **1 = Có (Yes)**.
+
+* **`HighBP`**: Huyết áp cao.
+* **`HighChol`**: Cholesterol cao.
+* **`CholCheck`**: Đã kiểm tra Cholesterol trong 5 năm qua.
+* **`Stroke`**: Đã từng bị đột quỵ.
+* **`HeartDiseaseorAttack`**: Bị bệnh tim mạch vành (CHD) hoặc nhồi máu cơ tim (MI).
+* **`DiffWalk`**: Gặp khó khăn nghiêm trọng khi đi bộ hoặc leo cầu thang.
+
+#### 3. Lối sống và Thói quen (Lifestyle & Habits)
+* **`BMI`** *(Continuous)*: Chỉ số khối cơ thể (Body Mass Index).
+* **`Smoker`** *(Binary)*: Đã hút ít nhất 100 điếu thuốc trong cả đời (0 = Không, 1 = Có).
+* **`HvyAlcoholConsump`** *(Binary)*: Nghiện rượu nặng (Nam >14 ly/tuần, Nữ >7 ly/tuần) (0 = Không, 1 = Có).
+* **`PhysActivity`** *(Binary)*: Có hoạt động thể chất trong 30 ngày qua (ngoài công việc) (0 = Không, 1 = Có).
+* **`Fruits`** *(Binary)*: Ăn trái cây ít nhất 1 lần/ngày (0 = Không, 1 = Có).
+* **`Veggies`** *(Binary)*: Ăn rau củ ít nhất 1 lần/ngày (0 = Không, 1 = Có).
+
+#### 4. Tiếp cận y tế và Sức khỏe chung (Healthcare & Health Status)
+* **`AnyHealthcare`** *(Binary)*: Có bảo hiểm y tế dưới bất kỳ hình thức nào (0 = Không, 1 = Có).
+* **`NoDocbcCost`** *(Binary)*: Không thể gặp bác sĩ vì chi phí trong 12 tháng qua (0 = Không, 1 = Có).
+* **`GenHlth`** *(Ordinal)*: Đánh giá sức khỏe nói chung (thang 1-5).
+    * 1 = Tuyệt vời (Excellent)
+    * 2 = Rất tốt (Very Good)
+    * 3 = Tốt (Good)
+    * 4 = Khá (Fair)
+    * 5 = Kém (Poor)
+* **`MentHlth`** *(Discrete)*: Số ngày sức khỏe **tinh thần** không tốt trong 30 ngày qua (0-30).
+* **`PhysHlth`** *(Discrete)*: Số ngày sức khỏe **thể chất** bị chấn thương/bệnh trong 30 ngày qua (0-30).
+
+#### 5. Nhân khẩu học (Demographics)
+* **`Sex`** *(Binary)*: Giới tính (0 = Nữ, 1 = Nam).
+* **`Age`** *(Ordinal)*: Nhóm tuổi gồm 13 cấp độ.
+    * `1`: 18-24 tuổi
+    * `2`: 25-29 tuổi
+    * ... (tăng 5 tuổi mỗi cấp)
+    * `9`: 60-64 tuổi
+    * `13`: 80 tuổi trở lên
+* **`Education`** *(Ordinal)*: Trình độ học vấn (thang 1-6).
+    * `1`: Chưa tốt nghiệp tiểu học
+    * `2`: Tiểu học
+    * `3`: Một phần trung học
+    * `4`: Tốt nghiệp cấp 3 (High School Grad)
+    * `5`: Một phần đại học/cao đẳng
+    * `6`: Tốt nghiệp đại học (College Graduate)
+* **`Income`** *(Ordinal)*: Thu nhập hộ gia đình hàng năm (thang 1-8).
+    * `1`: < $10,000
+    * `2`: < $15,000
+    * ...
+    * `5`: < $35,000
+    * `8`: >= $75,000
+    
+    
+### Bảng tóm tắt biến (Summary Table)
+
+| Tên biến | Loại biến | Mô tả ngắn | Giá trị |
+| :--- | :--- | :--- | :--- |
+| **Diabetes_012** | Categorical | Biến mục tiêu | 0: No, 1: Pre, 2: Yes |
+| **HighBP** | Binary | Huyết áp cao | 0: No, 1: Yes |
+| **HighChol** | Binary | Cholesterol cao | 0: No, 1: Yes |
+| **CholCheck** | Binary | Kiểm tra Cholesterol trong 5 năm qua | 0: No, 1: Yes |
+| **BMI** | Continuous | Chỉ số BMI | Giá trị thực (VD: 28.5kg/m^2) |
+| **Smoker** | Binary | Hút thuốc (>100 điếu/đời) | 0: No, 1: Yes |
+| **Stroke** | Binary | Từng bị đột quỵ | 0: No, 1: Yes |
+| **HeartDiseaseorAttack**| Binary | Bệnh tim/Nhồi máu | 0: No, 1: Yes |
+| **PhysActivity** | Binary | Hoạt động thể chất | 0: No, 1: Yes |
+| **Fruits** | Binary | Ăn trái cây hàng ngày | 0: No, 1: Yes |
+| **Veggies** | Binary | Ăn rau hàng ngày | 0: No, 1: Yes |
+| **HvyAlcoholConsump** | Binary | Nghiện rượu nặng | 0: No, 1: Yes |
+| **AnyHealthcare** | Binary | Bảo hiểm y tế | 0: No, 1: Yes |
+| **NoDocbcCost** | Binary | Không gặp bác sĩ vì chi phí | 0: No, 1: Yes |
+| **GenHlth** | Ordinal | Sức khỏe chung | 1 (Tốt nhất) - 5 (Kém nhất)|
+| **MentHlth** | Discrete | Ngày SK tinh thần kém | 0 - 30 ngày |
+| **PhysHlth** | Discrete | Ngày SK thể chất kém | 0 - 30 ngày |
+| **DiffWalk** | Binary | Khó đi lại | 0: No, 1: Yes |
+| **Sex** | Binary | Giới tính | 0: Female, 1: Male |
+| **Age** | Ordinal | Nhóm tuổi | 1 (18-24) đến 13 (80+) |
+| **Education** | Ordinal | Học vấn | 1 (Thấp) - 6 (Cao) |
+| **Income** | Ordinal | Thu nhập | 1 (Thấp) - 8 (Cao) |
+
+
+**Đánh giá nguồn dữ liệu:**
+
+Dữ liệu gốc BRFSS của CDC có 3 phiên bản:
+
+* 1. Bản gốc (Full): Quá nhiều cột, khó xử lý.
+
+* 2. Bản nhị phân (Binary): Gộp chung Tiền tiểu đường và Tiểu đường làm 1.
+
+* 3. Bản phân tách (0-1-2): Tách riêng Tiền tiểu đường.
+
+$\Rightarrow$ **Quyết định:** Chọn bản 0-1-2 để phục vụ mục tiêu phát hiện sớm bệnh (Early detection).
+
+**Đánh giá bảo mật:**
+Kiểm tra sơ bộ cho thấy không có cột ID, Tên, Địa chỉ nhà, Số điện thoại. Các biến Age, Income đã được chuyển sang dạng khoảng (Binning/Ordinal) giúp ẩn danh tuyệt đối.
+
+
+## Đọc và kiểm tra cấu trúc dữ liệu
+```{r}
+# Đọc dữ liệu
+df_012 <- read_csv("diabetes_012_health_indicators_BRFSS2015.csv")
+
+# Xem 5 dòng đầu
+head(df_012)
+
+# Kiểm tra kích thước và kiểu dữ liệu
+glimpse(df_012)
+```
+
+
+**Nhận xét: **Dữ liệu có 253680 dòng và 22 cột. Tất cả các biến đều đang ở dạng số. Biến mục tiêu là Diabetes_012.
+
+## Kiểm tra giá trị thiếu
+```{r}
+cat('Tổng giá trị thiếu: ', sum(is.na(df_012)))
+```
+
+
+**Nhận xét: ** Dữ liệu này không có giá trị bị thiếu (NA). Chúng ta không cần thực hiện xử lý missing values.
+
+
+## Kiểm tra dữ liệu trùng lặp
+```{r, results='hold'}
+# Đếm số dòng trùng lặp
+num_duplicates <- sum(duplicated(df_012))
+cat("Số lượng dòng trùng lặp:", num_duplicates, "\n")
+
+# Xử lý: Xóa các dòng trùng lặp để đảm bảo tính khách quan 
+df_clean <- df_012 %>% distinct()
+
+cat("Kích thước dữ liệu sau khi xóa trùng lặp:", nrow(df_clean), "dòng.\n")
+```
+
+
+* **Nhận xét: **Do tính chất của dữ liệu khảo sát, việc trùng lặp hoàn toàn có thể xảy ra. Tuy nhiên, dữ liệu có rất nhiều biến nhị phân (0/1) và biến phân loại ít mức độ. Việc xử lí trùng lặp sẽ giúp kết luận trung thực và khách quan hơn.
+
+* **Hướng xử lý:** Đã loại bỏ 23899 dòng trùng lặp. Dữ liệu sạch df_clean sẽ được dùng cho các bước tiếp theo.
+
+
+
+## Kiểm tra tính nhất quán
+### Kiểm chứng BMI
+```{r, results='hold', collapse=TRUE}
+# 1. Phân nhóm BMI để kiểm chứng chéo
+df_verify <- df_clean %>%
+  mutate(BMI_Category = case_when(
+    BMI < 30 ~ "1. Normal/Overweight",
+    BMI >= 30 & BMI <= 60 ~ "2. Obese",
+    BMI > 60 ~ "3. Extreme (>60)"
+  ))
+
+# 2. Tính toán hồ sơ sức khỏe cho từng nhóm
+verification_table <- df_verify %>%
+  group_by(BMI_Category) %>%
+  summarise(
+    N = n(),
+    Avg_PhysHlth_Sick_Days = mean(PhysHlth),    # Trung bình số ngày sức khỏe thể chất kém
+    Rate_DiffWalk = mean(DiffWalk) * 100,       # % Người gặp khó khăn khi đi bộ
+    Rate_HighBP = mean(HighBP) * 100,           # % Người bị huyết áp cao
+    Rate_Diabetes = mean(Diabetes_012 == 2) * 100 # % Người thực sự bị tiểu đường
+  )
+
+# 3. In kết quả kiểm chứng
+print(verification_table)
+```
+
+
+**Nhận xét:**
+
+**1. Sự leo thang logic của các chỉ số sức khỏe tỉ lệ thuận với BMI:**
+
+
+* Số ngày sức khỏe thể chất kém (Avg_PhysHlth_Sick_Days): Tăng từ 4.1 ngày (nhóm Bình thường) lên 7.05 ngày (nhóm Cực đoan). Điều này cho thấy gánh nặng bệnh tật tăng tỷ lệ thuận với trọng lượng cơ thể.
+
+* Khó khăn khi vận động (Rate_DiffWalk): Có bước nhảy vọt từ 13.9% lên đến 34.1% ở nhóm BMI > 60. Một người có BMI cực cao gần như chắc chắn sẽ gặp trở ngại về cơ xương khớp và hô hấp khi di chuyển, và số liệu/ đã phản ánh chính xác điều này.
+
+**2. Sự hiện diện của các bệnh lý đồng mắc:**
+
+* Huyết áp cao (Rate_HighBP): Nhóm BMI cực đoan có tỷ lệ cao huyết áp lên tới 49.2%, cao hơn đáng kể so với nhóm bình thường (38.5%). Đây là minh chứng cho hội chứng chuyển hóa thường gặp ở bệnh nhân béo phì nặng.
+
+* Tỷ lệ mắc Tiểu đường (Rate_Diabetes): Tỷ lệ bệnh ở nhóm Extreme (21.2%) cao gấp đôi so với nhóm bình thường (10.1%). Mặc dù có sự sụt giảm nhẹ so với nhóm Obese (có thể do cỡ mẫu nhóm Extreme nhỏ hơn hoặc do "Survival Bias" - những người béo phì quá nặng kèm tiểu đường có tuổi thọ thấp hơn), nhưng con số này vẫn khẳng định BMI cao là yếu tố nguy cơ cực lớn.
+
+
+**Kết luận**: Những giá trị BMI cao bất thường là dữ liệu y tế có ý nghĩa chứ không phải lỗi nhập liệu.
+
+
+### Giữa các biến vận động và khuyết tật
+```{r}
+# Lọc nhóm "Khó đi lại" nhưng "Vẫn tập thể dục"
+walk_activity_clash <- df_clean %>%
+  filter(DiffWalk == 1 & PhysActivity == 1)
+
+count_clash <- nrow(walk_activity_clash)
+pct_clash <- (count_clash / sum(df_clean$DiffWalk == 1)) * 100
+
+cat("Số người khó đi lại nhưng vẫn tập thể dục:", count_clash, "\n")
+cat("Chiếm tỷ lệ trong nhóm người bị khó đi lại:", round(pct_clash, 2), "%\n")
+```
+
+
+**Nhận xét: ** 
+
+* Đây không hẳn là lỗi dữ liệu, vì người khó đi bộ vẫn có thể tập các môn khác (tạ tay, yoga,...). Tuy nhiên, con số này cho thấy sự đa dạng trong dữ liệu: Nhóm DiffWalk=1 không hoàn toàn thụ động. Điều này giúp ta hiểu rõ hơn về hành vi của nhóm người bệnh.
+
+
+### Giữa HighChol và CholCheck
+```{r}
+logic_errors <- df_clean %>% 
+  filter(CholCheck == 0 & HighChol == 1)
+
+num_errors <- nrow(logic_errors)
+cat("Tỷ lệ:", round(num_errors / nrow(df_clean) * 100, 4), "%\n")
+
+if(num_errors > 0){
+  print(head(logic_errors %>% dplyr::select(CholCheck, HighChol, Sex, Age)))}
+```
+
+
+
+**Nhận xét: **Khi giá trị hai biến HighChol=1 và CholCheck=0 nghĩa là bị cholesterol cao nhưng chưa đi kiểm tra cholesterol trong 5 năm vẫn có thể xảy ra nên không bị mâu thuẫn logic giữa hai biến này.
+
+
+
+### Kiểm tra các biến phân loại
+```{r}
+# Mục đích: Đảm bảo không có giá trị lạ như 'Male ' (thừa dấu cách) hoặc giá trị nằm ngoài từ điển
+
+# Lấy danh sách các biến phân loại (Categorical)
+cat_cols <- c("Diabetes_012", "HighBP", "HighChol", "CholCheck", "Smoker", 
+              "Stroke", "HeartDiseaseorAttack", "PhysActivity", "Fruits", 
+              "Veggies", "HvyAlcoholConsump", "AnyHealthcare", "NoDocbcCost", 
+              "DiffWalk", "Sex")
+
+# In ra các giá trị duy nhất của từng cột để soi lỗi
+# Nếu thấy xuất hiện số lạ (vd: 3, 4, 99) hoặc ký tự lạ -> Dữ liệu bị bẩn
+lapply(df_clean[cat_cols], unique)
+```
+
+  
+**Nhận xét: **Giá trị của các biến đều hợp lệ.
+
+
+## Phân tích tính cân bằng của biến mục tiêu (Target Variable): Diabetes_012
+```{r}
+# Tính tỷ lệ phần trăm
+target_counts <- df_clean %>%
+  count(Diabetes_012) %>%
+  mutate(Percentage = n / sum(n) * 100)
+
+# Vẽ biểu đồ
+ggplot(target_counts, aes(x = factor(Diabetes_012), y = n, fill = factor(Diabetes_012))) +
+  geom_col() +
+  geom_text(aes(label = paste0(round(Percentage, 1), "%")), vjust = -0.5) +
+  scale_x_discrete(labels = c("0: Không bị", "1: Tiền tiểu đường", "2: Tiểu đường")) +
+  labs(title = "Phân phối biến mục tiêu (Diabetes Status)",
+       x = "Trạng thái",
+       y = "Số lượng",
+       fill = "Nhóm") +
+  scale_fill_brewer(palette = "Set2")
+```
+
+
+**Nhận xét: **
+
+* Dữ liệu bị mất cân bằng nghiêm trọng (Imbalanced Data).
+
+* Nhóm 0 (Không bị bệnh) chiếm đa số (~83%).
+
+* Nhóm 1 (Tiền tiểu đường) rất ít (~2%).
+
+* Nhóm 2 (Tiểu đường) chiếm khoảng ~15%.
+
+* **Hướng xử lý:** Khi huấn luyện mô hình, bắt buộc phải sử dụng các kỹ thuật như SMOTE, Up-sampling, hoặc sử dụng Class Weights để mô hình không bị thiên kiến về nhóm 0.
+
+
+
+
+
+## Tương quan dữ liệu
+```{r plot-correlation, fig.width=12, fig.height=12, out.width="100%", fig.align='center', dpi=300}
+
+cor_matrix <- cor(df_clean, method = "spearman")
+
+# Vẽ heatmap
+corrplot(cor_matrix, method = "color", type = "upper", 
+         tl.col = "black", tl.cex = 0.6, addCoef.col = "black", number.cex = 0.5,
+         title = "Ma trận tương quan giữa các biến",
+         mar = c(0, 0, 2, 0),
+         cex.main = 1.5)
+```
+
+
+
+**Nhận xét: ** 
+
+**1. Các biến tương quan với biến mục tiêu Diabetes_012**
+
+Trong dữ liệu này, không có biến nào có tương quan mạnh (> 0.7), nhưng có một nhóm biến với hệ số tương quan trung bình trong khoảng 0.2 - 0.4. Đây là các yếu tố dự báo chính:
+
+* GenHlth: Có tương quan dương cao nhất so với các biến còn lại.
+
+* HighBP & HighChol: Cho thấy mối liên hệ chặt chẽ của "Hội chứng chuyển hóa".
+
+* BMI: Tương quan dương.
+
+**2. Các tương quan nghịch:**
+
+* Income & Education: Có tương quan âm với Diabetes_012.
+
+* PhysActivity: Tương quan âm. 
+
+**3. Các biến có tương quan rất yếu (Gần bằng 0):**
+
+* Sex, AnyHealthcare, NoDocbcCost, MentHlth: Các biến này có màu rất nhạt trên heatmap.
+
+**Kết luận:** Không có sự trùng lặp thông tin giữa các biến.
+
+
+## Phân tích thống kê mô tả và phân phối
+### Biến liên tục/rời rạc
+```{r, fig.width=12, fig.height=8, out.width="100%"}
+# Xác định danh sách các biến liên tục và rời rạc dạng số
+# BMI: Liên tục
+# MentHlth, PhysHlth: Rời rạc (số ngày 0-30) nhưng có thể phân tích như định lượng
+numeric_vars <- c("BMI", "MentHlth", "PhysHlth")
+
+# 1.1. Bảng thống kê tổng hợp (Trung tâm & Phân tán & Hình dạng)
+# describe() cung cấp: n, mean, sd, median, min, max, range, skew, kurtosis
+stats_summary <- describe(df_clean[numeric_vars])
+
+# Tính thêm IQR (Khoảng tứ phân vị) vì describe() mặc định không có
+iqr_values <- sapply(df_clean[numeric_vars], IQR)
+q1_values <- sapply(df_clean[numeric_vars], quantile, probs = 0.25, na.rm = TRUE)
+q3_values <- sapply(df_clean[numeric_vars], quantile, probs = 0.75, na.rm = TRUE)
+
+stats_summary$IQR <- iqr_values
+stats_summary$Q1 <- q1_values
+stats_summary$Q3 <- q3_values
+# Hiển thị bảng kết quả
+print(stats_summary[, c("n", "mean", "sd", "Q1", "median", "Q3", "min", "max", "range", "skew", "kurtosis", "IQR")])
+
+# 1.2. Trực quan hóa: Histogram & Density Plot
+# Hàm vẽ biểu đồ phân phối tích hợp cả Histogram và Density
+plot_distribution_advanced <- function(data, var_name, bin_width = NULL) {
+  
+  # Tính các chỉ số
+  var_data <- data[[var_name]]
+  mean_val <- mean(var_data, na.rm = TRUE)
+  median_val <- median(var_data, na.rm = TRUE)
+  
+  p <- ggplot(data, aes_string(x = var_name)) +
+    # Histogram & Density
+    geom_histogram(aes(y = ..density..), fill = "#69b3a2", color = "#e9ecef", alpha = 0.6, bins = 30) +
+    geom_density(color = "#404080", lwd = 1, adjust = 1.5) +
+    
+    # Vẽ đường Mean và Median bên trong aes để tạo chú thích
+    geom_vline(aes(xintercept = mean_val, color = "Mean"), linetype = "dashed", size = 0.8) +
+    geom_vline(aes(xintercept = median_val, color = "Median"), linetype = "dashed", size = 0.8) +
+    
+    # Định nghĩa màu sắc và tên chú thích
+    scale_color_manual(name ="",values = c("Mean" = "red", "Median" = "blue")) +
+    
+    labs(
+      title = paste("Phân phối của", var_name),
+      x = var_name, y = "Mật độ (Density)"
+    ) +
+    theme_minimal() +
+    theme(legend.position = "top") 
+  
+  return(p)
+}
+
+# Vẽ biểu đồ cho các biến quan trọng
+p1 <- plot_distribution_advanced(df_clean, "BMI")
+p2 <- plot_distribution_advanced(df_clean, "MentHlth")
+p3 <- plot_distribution_advanced(df_clean, "PhysHlth")
+
+# Hiển thị lưới biểu đồ
+grid.arrange(p1, p2, p3, ncol = 2)
+
+```
+
+
+**Nhận xét: **
+
+**Về xu hướng tập trung:**
+
+* **BMI:** Giá trị trung bình (Mean) là **28.69** và Trung vị (Median) là **27**. Cả hai đều nằm trong ngưỡng "Thừa cân" (Overweight: 25-29.9). Điều này cho thấy mẫu khảo sát có xu hướng thừa cân nhẹ.
+
+* **Sức khỏe (MentHlth, PhysHlth):** Trung vị của cả hai biến đều là **0**, trong khi giá trị trung bình khoảng **3-4 ngày**. Điều này chỉ ra rằng đa số người tham gia khảo sát hoàn toàn khỏe mạnh (0 ngày ốm), nhưng có một nhóm nhỏ chịu ảnh hưởng nặng nề (kéo giá trị trung bình lên).
+
+**Về hình dạng phân phối:**
+
+* **Độ lệch (Skewness):** Tất cả các biến đều có **Skewness > 0** (Lệch phải/Positive Skew).
+
+* Đặc biệt, `BMI` có đuôi kéo dài về phía các giá trị rất cao (Max = 98).
+        
+* `MentHlth` và `PhysHlth` có phân phối dạng **"Zero-inflated"** (Lạm phát tại 0), tức là dữ liệu tập trung dày đặc tại giá trị 0 và giảm dần về phía 30.
+        
+* **Độ nhọn (Kurtosis):** Các giá trị Kurtosis cao cho thấy phân phối nhọn hơn phân phối chuẩn, dữ liệu tập trung nhiều quanh vùng trung tâm và có các giá trị ngoại lai ở đuôi.
+
+**Về mức độ phân tán và Ngoại lai:**
+
+* Khoảng tứ phân vị (IQR) của BMI phản ánh sự biến động thực tế của đa số dân số. Tuy nhiên, các giá trị nằm xa ngoài khoảng này (ví dụ: BMI > 50) có thể gây nhiễu.
+
+**Kết luận: **
+
+* Sự hiện diện của giá trị ngoại lai (Outliers): Kết luận rằng có một nhóm nhỏ đối tượng có chỉ số cực cao (ví dụ: BMI > 50 hoặc người bệnh liên tục 30 ngày/tháng). Nhóm này "kéo" giá trị trung bình lên cao, khiến số trung bình không còn đại diện tốt cho số đông.
+
+* Đa số mẫu là "khỏe mạnh" hoặc "bình thường": Với biến PhysHlth, việc lệch phải cho thấy phần lớn dân số có số ngày bệnh rất ít (tập trung gần mức 0). Chỉ có một thiểu số chịu gánh nặng bệnh tật nặng nề. Với biến MentHlth, độ lệch phải này xác nhận rằng các vấn đề sức khỏe tinh thần trong tập dữ liệu không phân phối đều, mà tập trung vào một nhóm đối tượng rủi ro cụ thể, trong khi đại đa số dân số vẫn duy trì sức khỏe tốt.
+
+* Giá trị Trung vị (Median) đáng tin cậy hơn Số trung bình (Mean): Khi báo cáo về BMI của cộng đồng này, nên dùng Trung vị để mô tả "người điển hình", vì Số trung bình sẽ cho cảm giác cộng đồng này béo hơn thực tế do bị ảnh hưởng bởi vài người siêu béo phì.
+
+
+
+
+
+```{r, fig.width=10, fig.height=34}
+
+# Xác định danh sách các biến phân loại
+# Bao gồm cả các biến Ordinal như Age, Education, Income
+analyze_categorical <- function(data, var_name) {
+  # 1. Tính toán thống kê
+  stats_cat <- data %>%
+    count(.data[[var_name]]) %>%
+    mutate(Percent = n / sum(n) * 100)
+  
+  num_groups <- nrow(stats_cat)
+  angle_x <- if(num_groups > 4) 45 else 0
+  hjust_x <- if(num_groups > 4) 1 else 0.5
+  
+  # 2. Vẽ biểu đồ
+  p <- ggplot(stats_cat, aes_string(x = paste0("factor(", var_name, ")"), 
+                                    y = "Percent", 
+                                    fill = paste0("factor(", var_name, ")"))) +
+    geom_col(show.legend = FALSE, width = 0.7) + 
+    geom_text(aes(label = paste0(round(Percent, 1), "%")), 
+              vjust = -0.8, size = 3, fontface = "bold") +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.3))) +
+    labs(title = paste("Phân phối của", var_name), 
+         x = var_name, 
+         y = "Phần trăm (%)") +
+    theme_minimal() +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 10, face = "bold"),
+      axis.text.x = element_text(angle = angle_x, hjust = hjust_x, size = 8),
+      axis.title = element_text(size = 9),
+      plot.margin = ggplot2::margin(15, 10, 15, 10) 
+    )
+  return(p)
+}
+
+cat_vars <- c("Diabetes_012", "HighBP", "HighChol", "CholCheck", "Stroke", "Smoker", "HeartDiseaseorAttack", "PhysActivity", "Fruits", "Veggies", "HvyAlcoholConsump", "AnyHealthcare", "NoDocbcCost", "GenHlth", "DiffWalk", "Sex", "Age", "Education", "Income" )
+
+plot_list <- lapply(cat_vars, function(v) analyze_categorical(df_clean, v))
+
+grid.arrange(grobs = plot_list, ncol = 2)
+```
+
+
+
+**Nhận xét: **
+
+**1. Biến mục tiêu: Tình trạng bệnh lý (Diabetes_012)**
+
+* **Mất cân bằng dữ liệu nghiêm trọng:** Nhóm không mắc bệnh (0) chiếm đa số tuyệt đối với 82.7%. Nhóm mắc bệnh tiểu đường (2) chiếm 15.3%, trong khi nhóm tiền tiểu đường (1) chỉ chiếm tỷ lệ rất nhỏ là 2%.
+
+* **Ý nghĩa thống kê:** Sự mất cân bằng này cho thấy đây là một bài toán phân loại không cân bằng (Imbalanced Classification), cần lưu ý khi xây dựng mô hình dự báo.
+
+**2. Nhóm biến Bệnh lý nền và Sức khỏe thể chất**
+
+* **Huyết áp và Cholesterol:** Tỷ lệ người mắc Cao huyết áp (45.4%) và Cholesterol cao (44.2%) là rất lớn. Hầu hết người tham gia đều đã thực hiện kiểm tra Cholesterol (96% - CholCheck).
+
+* **Biến cố nghiêm trọng:** Có 10.3% người từng bị bệnh tim hoặc đột quỵ (HeartDiseaseorAttack) và 4.5% từng bị tai biến mạch máu não (Stroke).
+
+* **Khả năng vận động:** 18.6% người cho biết gặp khó khăn nghiêm trọng khi đi bộ hoặc leo cầu thang (DiffWalk).
+
+**3. Nhóm biến Lối sống và Hành vi sức khỏe**
+
+* **Hoạt động thể chất:** 73.3% người có tham gia hoạt động thể chất hoặc tập thể dục trong 30 ngày qua (PhysActivity).
+
+* **Chế độ dinh dưỡng:** Có sự chênh lệch trong thói quen ăn uống; trong khi 79.5% ăn rau hàng ngày (Veggies), thì chỉ có 61.3% duy trì việc ăn trái cây (Fruits).
+
+* **Thói quen có hại:** 46.6% người tham gia khảo sát có tiền sử hút thuốc (Smoker) nhưng tỷ lệ uống rượu nặng (HvyAlcoholConsump) lại rất thấp, chỉ chiếm 6.1%.
+
+**4. Nhóm biến Tiếp cận Y tế và Rào cản**
+
+* **Độ bao phủ y tế:** Tỷ lệ tiếp cận y tế trong mẫu này cực kỳ cao với 94.6% có bảo hiểm y tế (AnyHealthcare).
+
+* **Rào cản chi phí:** Chỉ có 9.3% người không thể đi khám bác sĩ vì vấn đề tài chính (NoDocbcCost). Điều này cho thấy rào cản kinh tế đối với y tế trong nhóm mẫu này không quá lớn.
+
+**5. Nhóm biến Nhân khẩu học và Kinh tế - Xã hội**
+
+* **Độ tuổi (Age):** Phân phối tập trung mạnh vào nhóm trung niên và cao niên. Đỉnh phổ nằm ở nhóm tuổi 9 (12.9%) và 10 (12.7%), tương đương với độ tuổi từ 60-69.
+
+* **Giới tính (Sex):** Nữ giới chiếm tỷ trọng cao hơn (56.1%) so với nam giới (43.9%).
+
+* **Trình độ học vấn (Education):** Mẫu có trình độ học vấn khá cao, với 38.5% đã tốt nghiệp đại học hoặc cao hơn (Mức 6).
+
+* **Thu nhập (Income):** Phân phối thu nhập lệch về phía nhóm thu nhập cao, trong đó nhóm có thu nhập cao nhất (Mức 8) chiếm đến 31.3%.
+
+**6. Tự đánh giá sức khỏe (GenHlth)**
+
+* **Xu hướng tích cực:** Đa số người tham gia tự đánh giá sức khỏe ở mức Tốt và Rất tốt (Mức 2 và 3 chiếm tổng cộng 65.8%).
+
+* **Nhóm rủi ro:** Tuy nhiên, vẫn có khoảng 19% người tự nhận định sức khỏe ở mức Kém và Rất kém (Mức 4 và 5). Đây thường là nhóm có tương quan cao với tình trạng bệnh lý mãn tính.
+
+**Kết luận: **
+
+**1. Đặc điểm Dân số:**
+
+* Mẫu khảo sát có xu hướng già hóa: Đỉnh của nhóm tuổi nằm ở mức 9-10 (60-69 tuổi). Điều này có nghĩa là kết quả dự báo và phân tích sẽ có độ tin cậy rất cao đối với người trung niên và cao niên, nhưng cần thận trọng khi áp dụng cho người trẻ.
+
+* Địa vị kinh tế cao: Phần lớn mẫu nằm ở mức thu nhập 8 (>75,000) và học vấn mức 6. Điều này cho thấy tập dữ liệu đại diện cho một bộ phận dân cư có điều kiện sống khá tốt, dẫn đến tỷ lệ có bảo hiểm y tế (AnyHealthcare) đạt mức gần như tuyệt đối (~95%).
+
+**2. Tình trạng Sức khỏe tổng thể:**
+
+* Gánh nặng bệnh nền lớn: Gần 45% dân số trong mẫu bị Cao huyết áp và Cholesterol cao. Đây là "mảnh đất màu mỡ" cho bệnh tiểu đường phát triển.
+
+* Sự chủ quan trong tự đánh giá: Mặc dù tỷ lệ bệnh nền cao, nhưng đa số mọi người vẫn tự đánh giá sức khỏe ở mức "Tốt" hoặc "Rất tốt". Có thể do sức khỏe hiện tại của họ ổn, dù trước đây có bệnh nền.
+
+**3. Lối sống:**
+
+* Chế độ dinh dưỡng và vận động khá tích cực: Đa số người dân có thói quen ăn uống lành mạnh với 79,5% ăn rau và 61,3% ăn trái cây hàng ngày. Bên cạnh đó, có đến 73,3% người tham gia duy trì hoạt động thể chất trong tháng gần nhất.
+
+* Tỷ lệ sử dụng chất kích thích có sự phân hóa: Mặc dù gần một nửa dân số có tiền sử hút thuốc (46,6%), nhưng tỷ lệ nghiện rượu nặng lại rất thấp, chỉ chiếm 6,1%.
+
+* Chất lượng sức khỏe tinh thần và thể chất ổn định: Phần lớn người dân có sức khỏe tốt với số ngày cảm thấy không khỏe (cả về thể chất lẫn tinh thần) tập trung chủ yếu ở mức 0 ngày trong tháng. Tuy nhiên, sự xuất hiện của các "đuôi" kéo dài đến mốc 30 ngày cho thấy một nhóm nhỏ đang phải đối mặt với các vấn đề sức khỏe mãn tính.
+
+
+
+
+
+## Phân tích dữ liệu ngoại lai
+```{r, results='hold'}
+p_box <- ggplot(df_clean, aes(y = BMI)) +
+  geom_boxplot(outlier.colour = "red", outlier.shape = 1, fill = "lightblue") +
+  labs(title = "Biểu đồ Boxplot phát hiện Ngoại lai của BMI", 
+       y = "Chỉ số BMI") +
+  theme_minimal()
+
+# Xác định ngưỡng Ngoại lai theo phương pháp IQR (Tứ phân vị)
+Q1 <- quantile(df_clean$BMI, 0.25, na.rm = TRUE)
+Q3 <- quantile(df_clean$BMI, 0.75, na.rm = TRUE)
+IQR_val <- Q3 - Q1
+
+lower_bound <- Q1 - 1.5 * IQR_val
+upper_bound <- Q3 + 1.5 * IQR_val
+
+cat("PHÂN TÍCH NGOẠI LAI BIẾN BMI\n")
+
+# Lọc và xem xét các giá trị ngoại lai cụ thể
+outliers <- df_clean %>% filter(BMI > upper_bound | BMI < lower_bound)
+extreme_outliers <- df_clean %>% filter(BMI > 60) # Xem nhóm béo phì siêu nặng
+
+cat("Số lượng ngoại lai theo IQR:", nrow(outliers), 
+    "(", round(nrow(outliers)/nrow(df_clean)*100, 2), "% dữ liệu )\n")
+
+cat("Số lượng người có BMI > 60 (Rất cao):", nrow(extreme_outliers), "\n")
+
+# Hiển thị Top 10 giá trị BMI cao nhất để đánh giá thực tế
+cat("\nTop 10 chỉ số BMI cao nhất trong dữ liệu:\n")
+print(head(sort(df_clean$BMI, decreasing = TRUE), 10))
+
+# Ngưỡng trên
+cat("Ngưỡng trên xác định được: ", round(upper_bound, 2), "\n")
+
+# Hiển thị biểu đồ
+print(p_box)
+
+```
+
+
+
+**Nhận xét: **
+
+* **Sự tồn tại của ngoại lai cực đoan:** Biến BMI xuất hiện một lượng lớn các điểm dữ liệu nằm ngoài ngưỡng rào trên (Upper = 44). Đặc biệt, tập dữ liệu ghi nhận các chỉ số BMI "không tưởng" lên tới 98. Trong y khoa, chỉ số BMI trên 60 đã được phân loại là béo phì độ IV (siêu béo phì), do đó các giá trị cận 100 là những trường hợp cực kỳ đặc biệt hoặc có thể là sai số trong quá trình nhập liệu.
+
+* **Tỷ lệ ngoại lai:** Có 5.638 bản ghi (chiếm 2,45% tổng dữ liệu) được xác định là ngoại lai theo phương pháp IQR. Mặc dù tỷ lệ phần trăm không lớn, nhưng giá trị tuyệt đối của các điểm này lệch rất xa so với trung vị ($Median = 27$), tạo ra một "đuôi" dài về phía bên phải trong phân phối (Right-skewed).
+
+* **Nhóm béo phì bệnh lý:** Dữ liệu có 805 trường hợp sở hữu BMI > 60. Những điểm này không đơn thuần là "nhiễu" toán học mà phản ánh một nhóm đối tượng có nguy cơ bệnh lý đặc biệt cao.
+
+* **Đánh giá mức độ phân tán:** Khoảng cách từ ngưỡng trên (44) đến giá trị tối đa (98) là rất lớn. Điều này cho thấy biến BMI có độ biến thiên cực cao ở nhóm bệnh nhân béo phì.
+
+* **Hướng xử lý đề xuất:** Thay vì xóa bỏ hoàn toàn (làm mất dữ liệu của nhóm béo phì nặng), nên sử dụng phương pháp Winsorization (Capping): ép các giá trị > 44 về mức 44. Cách này vừa khử được tác động của các giá trị cực đoan (như 98), vừa giữ lại được đặc điểm "nguy cơ cao" của các quan sát này cho mô hình (nếu cần).
+
+
+
+
+# Preprocessing
+## Làm sạch dữ liệu
+```{r}
+# Xóa dữ liệu trùng lặp
+df_model <- df_012 %>% distinct()
+
+bmi_original <- df_model$BMI
+
+cat("Kích thước dữ liệu mới:", nrow(df_model), "dòng.\n")
+```
+
+
+## Tạo đặc trưng mới
+```{r}
+df_model <- df_model %>%
+  mutate(
+    # 1. Total Risk: Tổng hợp rủi ro bệnh nền
+    total_risk = HighBP + HighChol + HeartDiseaseorAttack + Stroke,
+
+    # 2. Healthy Habits: Điểm lối sống lành mạnh
+    healthy_habits = PhysActivity + Fruits + Veggies + (1 - Smoker),
+
+    # 3. SES_level: Phân cấp Kinh tế - Xã hội
+    SES_level = case_when(
+      Education >= 5 & Income >= 6 ~ "High SES",
+      Education >= 3 & Income >= 4 ~ "Middle SES",
+      TRUE ~ "Low SES"
+    ) %>% factor(levels = c("Low SES", "Middle SES", "High SES")),
+
+    # 4. Disease Severity: Mức độ nghiêm trọng bệnh lý (Phân biệt Pre vs Diabetes)
+    # Tổng hợp các biến chứng và đánh giá sức khỏe kém
+    disease_severity = HighBP + HighChol + Stroke + HeartDiseaseorAttack + 
+                       DiffWalk + ifelse(GenHlth >= 4, 1, 0),
+
+    # 5. Metabolic Effort Ratio: Tỷ lệ nỗ lực chuyển hóa
+    # Đo lường nỗ lực lối sống so với trọng lượng cơ thể
+    metabolic_effort_ratio = (PhysActivity + Fruits + Veggies) / BMI,
+    
+    # Chuyển nhãn Target để trực quan hóa đẹp hơn
+    Diabetes_Label = factor(Diabetes_012, 
+                            levels = c(0, 1, 2), 
+                            labels = c("No Diabetes", "Pre-diabetes", "Diabetes"))
+  )
+
+# Kiểm tra nhanh kết quả trung bình các đặc trưng mới
+summary_table <- df_model %>%
+  group_by(Diabetes_Label) %>%
+  summarise(
+    Avg_Severity = mean(disease_severity),
+    Avg_Metabolic_Ratio = mean(metabolic_effort_ratio),
+    Avg_Total_Risk = mean(total_risk)
+  )
+
+print(summary_table)
+
+```
+
+
+
+**Nhận xét: **
+
+**1. Total_risk (Tổng rủi ro bệnh nền)**
+
+* **Đặc điểm:** Biến rời rạc (thang điểm từ 0 đến 4), được tính bằng tổng các biến nhị phân: HighBP, HighChol, HeartDiseaseorAttack, và Stroke.
+
+* **Giải thích ý nghĩa:** Đây là chỉ số đo lường "Gánh nặng bệnh đồng mắc" (Comorbidity Burden). Trong y học, tiểu đường hiếm khi xuất hiện đơn độc; nó thường nằm trong một nhóm các rối loạn liên quan đến chuyển hóa và tim mạch.
+
+* **Giá trị phân tích:** Đặc trưng này giúp nhận diện nhóm đối tượng có "nền tảng sức khỏe yếu". Điểm số này càng cao, xác suất một người đã hoặc sắp bị tiểu đường càng lớn. Nó giúp thu hẹp phạm vi từ toàn bộ mẫu khảo sát xuống nhóm đối tượng rủi ro trọng điểm.
+
+**2. Healthy_habits (Điểm thói quen lành mạnh)**
+
+* **Đặc điểm:** Biến rời rạc (thang điểm từ 0 đến 4), tổng hợp từ: PhysActivity, Fruits, Veggies và việc không hút thuốc (1 - Smoker).
+
+* **Giải thích ý nghĩa: **Đây là chỉ số đại diện cho "Lối sống dự phòng". Nó không chỉ nhìn vào một hành vi đơn lẻ mà nhìn vào sự phối hợp của nhiều thói quen.
+
+* **Giá trị phân tích:** Đặc trưng này thường có mối tương quan nghịch với bệnh tiểu đường. Trong EDA, nó giúp kiểm chứng giả thuyết: "Liệu một lối sống cực kỳ lành mạnh có thể bù đắp cho các yếu tố rủi ro di truyền hay tuổi tác hay không?".
+
+**3. SES_level (Địa vị Kinh tế - Xã hội)**
+
+* **Đặc điểm:** Biến phân loại (Categorical/Ordinal) với 3 mức: Low, Middle, High, dựa trên sự kết hợp giữa trình độ học vấn và mức thu nhập(Income + Education).
+
+  * **Nhóm High SES (Địa vị Cao): **Education >= 5 (Có học cao đẳng/đại học) VÀ Income >= 6 (Thu nhập từ $35.000/năm trở lên).
+
+  * **Giải thích:**
+  
+      * Mức học vấn 5-6 đảm bảo đối tượng đã qua đào tạo sau phổ thông, có khả năng tự nghiên cứu và hiểu các chỉ dẫn y khoa phức tạp.
+
+      * Mức thu nhập 6-8 tại Hoa Kỳ (thời điểm 2015) là ngưỡng bắt đầu của tầng lớp trung lưu, đủ để chi trả bảo hiểm và các chi phí sinh hoạt lành mạnh mà không quá áp lực về tài chính.
+
+  * **Nhóm Middle SES (Địa vị Trung bình): **3 <= Education <= 4 (Đã học trung học) VÀ 4 <= Income <= 5 (Thu nhập từ $20.000/năm trở lên).
+
+  *  **Giải thích: **
+
+      * Đây là nhóm thuộc tầng lớp lao động.
+
+      * Họ có trình độ nhận thức cơ bản và mức thu nhập vừa đủ để duy trì cuộc sống ổn định, nhưng vẫn có rủi ro nếu gặp các biến cố sức khỏe lớn hoặc thực phẩm sạch tăng giá.
+
+  * **Nhóm Low SES (Địa vị Thấp): **Tất cả các trường hợp còn lại (Lao động phổ thông, học vấn thấp hoặc thu nhập dưới mức nghèo).
+
+  * **Giải thích:** Nhóm này bao gồm những người bị hạn chế về cả kiến thức y tế lẫn nguồn lực tài chính.
+
+* **Giải thích ý nghĩa:** Đây là biến đại diện cho "Các yếu tố xã hội quyết định sức khỏe" (Social Determinants of Health).
+
+* **Giá trị phân tích:** Nó giải thích các rào cản về nguồn lực. Nhóm High SES thường tiếp cận được thực phẩm sạch và dịch vụ y tế tốt hơn. Nhóm Low SES thường chịu áp lực căng thẳng (stress) và dinh dưỡng kém hơn. Đặc trưng này rất mạnh trong việc giải thích tại sao cùng một độ tuổi nhưng các nhóm thu nhập khác nhau lại có tỷ lệ bệnh khác nhau.
+
+**4. Disease_severity (Chỉ số mức độ nghiêm trọng bệnh lý)**
+
+* **Đặc điểm:** Biến rời rạc (thang điểm 0-6), tổng các chỉ số bệnh nền (total_risk), khả năng vận động (DiffWalk) và sự tự cảm nhận sức khỏe kém (GenHlth >= 4).
+
+* **Giải thích ý nghĩa:** Đây là đặc trưng quan trọng nhất để phân biệt Tiền tiểu đường và Tiểu đường.
+
+* **Giá trị phân tích:** Tiền tiểu đường thường là giai đoạn "âm thầm", người bệnh có thể có huyết áp cao nhưng chưa bị đột quỵ hay khó khăn khi đi lại. Khi một người chuyển sang giai đoạn Tiểu đường thực thụ, các biến chứng bắt đầu xuất hiện (điểm disease_severity vọt lên). Nếu total_risk cho thấy rủi ro, thì disease_severity cho thấy hậu quả thực tế đã xảy ra trên cơ thể.
+
+**5. Metabolic_effort_ratio (Tỷ lệ nỗ lực chuyển hóa)**
+
+* **Đặc điểm:** Biến liên tục, là tỷ lệ giữa tổng các hành vi lành mạnh(PhysActivity, Fruits, Veggies) và chỉ số BMI.
+
+* **Giải thích ý nghĩa:** Đây là chỉ số đo lường "Hiệu quả của lối sống trên thể trạng".
+  
+  * **Lí do không có biến Smoker:**
+    
+    * Cơ chế của lối sống lành mạnh: Tập thể dục và ăn rau giúp giảm BMI hoặc giữ BMI ở mức cơ bắp/khỏe mạnh.
+
+    * Cơ chế của thuốc lá: Nicotine thường làm ức chế cảm giác thèm ăn. Thực tế y tế cho thấy nhiều người hút thuốc có BMI thấp nhưng sức khỏe chuyển hóa rất tệ (ốm yếu nhưng nhiều mỡ nội tạng).
+
+    * Hệ quả: Nếu đưa Smoker vào tử số, nó sẽ làm nhiễu chỉ số. Một người hút thuốc có BMI thấp sẽ có tỷ lệ cao "ảo", gây hiểu lầm rằng họ đang có nỗ lực chuyển hóa tốt.
+
+* **Giá trị phân tích:** Nếu một người có chỉ số này cao: Họ có lối sống tốt và BMI thấp (Nhóm khỏe mạnh). Nếu chỉ số này thấp: Lối sống tốt nhưng BMI vẫn cao (có thể do cơ địa, gene hoặc mới bắt đầu thay đổi lối sống) hoặc lối sống tệ và BMI cao. Đặc trưng này giúp phát hiện ra nhóm người "nỗ lực nhưng chưa thành công" – đây thường là nhóm đang nằm ở ngưỡng Tiền tiểu đường, nơi mà việc tập thể dục đơn thuần chưa đủ để kéo chỉ số BMI xuống mức an toàn.
+
+
+
+# Xuất file dữ liệu đã làm sạch
+```{r}
+write_csv(df_model, "diabetes_cleaned_featured.csv")
+```
+
+
+
+# Phân tích
+
+### Phân tích thiên lệch
+```{r}
+# Tạo bản sao cho Visualisation
+df_viz <- df_clean
+
+# --- NHÓM 1: CÁC BIẾN NHỊ PHÂN (0 = No, 1 = Yes) ---
+# Danh sách các biến chỉ có 2 giá trị 0 và 1
+binary_vars <- c("HighBP", "HighChol", "CholCheck", "Smoker", "Stroke", 
+                 "HeartDiseaseorAttack", "PhysActivity", "Fruits", "Veggies", 
+                 "HvyAlcoholConsump", "AnyHealthcare", "NoDocbcCost", "DiffWalk")
+
+# Chuyển đổi hàng loạt sang Factor với nhãn "No" / "Yes"
+df_viz[binary_vars] <- lapply(df_viz[binary_vars], function(x) {
+  factor(x, levels = c(0, 1), labels = c("No", "Yes"))
+})
+
+# --- NHÓM 2: CÁC BIẾN CÓ NHÃN CỤ THỂ ---
+
+# 1. Biến mục tiêu Diabetes
+df_viz$Diabetes_012 <- factor(df_viz$Diabetes_012, 
+                              levels = c(0, 1, 2), 
+                              labels = c("No Diabetes", "Pre-diabetes", "Diabetes"))
+
+# 2. Giới tính (0: Female, 1: Male)
+df_viz$Sex <- factor(df_viz$Sex, 
+                     levels = c(0, 1), 
+                     labels = c("Female", "Male"))
+
+# 3. Sức khỏe chung (GenHlth: 1-5)
+df_viz$GenHlth <- factor(df_viz$GenHlth, 
+                         levels = c(1, 2, 3, 4, 5), 
+                         labels = c("Excellent", "Very Good", "Good", "Fair", "Poor"))
+
+# 4. Học vấn (Education: 1-6) - Ta có thể gộp nhóm hoặc giữ nguyên, ở đây giữ nguyên
+df_viz$Education <- factor(df_viz$Education, 
+                           levels = 1:6,
+                           labels = c("Never Attended", "Elementary", "Some High School", 
+                                      "High School Grad", "Some College", "College Grad"))
+
+# 5. Các biến thứ bậc khác (Age, Income)
+# Giữ nguyên dạng số hoặc factor
+df_viz$Age <- as.factor(df_viz$Age)
+df_viz$Income <- as.factor(df_viz$Income)
+
+# Xem cấu trúc mới
+str(df_viz)
+
+head(df_viz %>% dplyr::select(Diabetes_012, Sex, HighBP, GenHlth))
+```
+
+
+
+
+#### Biến mục tiêu Diebetes_012
+```{r}
+target_bias <- df_viz %>%
+  count(Diabetes_012) %>%
+  mutate(Percentage = n / sum(n) * 100)
+
+p_target_bias <- ggplot(target_bias, aes(x = Diabetes_012, y = Percentage, fill = Diabetes_012)) +
+  geom_col() +
+  geom_text(aes(label = paste0(round(Percentage, 1), "%")), vjust = -0.5) +
+  scale_fill_manual(values = c("#66C2A5", "#FC8D62", "#8DA0CB")) +
+  labs(title = "Thiên lệch Biến mục tiêu (Mất cân bằng lớp)") +
+  theme_minimal() + theme(legend.position = "none")
+grid.arrange(p_target_bias, ncol = 1)
+```
+
+
+
+**Nhận xét: **
+
+Nhóm No Diabetes chiếm đa số (~83%): "Đây là sự mất cân bằng lớp (Class Imbalance) nghiêm trọng. Nếu không xử lý, mô hình (nếu cần) sẽ bị thiên kiến, ưu tiên dự đoán nhóm đa số và bỏ qua các ca bệnh thực sự."
+
+
+#### Thiên lệch chọn mẫu
+```{r}
+# 1. Thiên lệch theo Độ tuổi
+p_age_dist <- ggplot(df_viz, aes(x = Age)) +
+  geom_bar(fill = "#3498db") +
+  labs(title = "Phân bố mẫu theo Nhóm tuổi", 
+       x = "Nhóm tuổi (1: 18-24 -> 13: 80+)", y = "Số lượng quan sát") +
+  theme_minimal()
+
+# 2. Thiên lệch theo Giới tính
+p_sex_dist <- ggplot(df_viz, aes(x = Sex, fill = Sex)) +
+  geom_bar(width = 0.5) +
+  geom_text(aes(label = paste0(round(after_stat(count)/sum(after_stat(count))*100, 1), "%")), 
+            stat = "count", 
+            vjust = -0.5, 
+            size = 4, 
+            fontface = "bold") +
+  scale_fill_manual(values = c("pink", "lightblue")) +
+  labs(title = "Phân bố mẫu theo Giới tính", 
+       x = "Giới tính", 
+       y = "Số lượng") +
+
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) + 
+  theme_minimal() + 
+  theme(legend.position = "none")
+
+grid.arrange(p_age_dist, p_sex_dist, ncol = 1)
+```
+
+
+**Nhận xét: **
+
+* **Về Độ tuổi:** Mẫu không phân bổ đều mà tập trung mạnh vào các nhóm tuổi trung niên và cao niên, đặc biệt là từ nhóm 7 đến 11 (khoảng 50 - 74 tuổi). Nhóm trẻ tuổi (1-3) có số lượng quan sát rất ít.
+
+  * Nguyên nhân: Có thể do phương thức khảo sát (thường qua điện thoại cố định) khiến những người lớn tuổi hoặc đã nghỉ hưu có khả năng tham gia cao hơn người trẻ.
+
+  * Hệ quả: Vì tuổi tác tỷ lệ thuận với bệnh tiểu đường, việc mẫu tập trung vào người già có thể khiến tỷ lệ mắc bệnh trong tập dữ liệu cao hơn so với thực tế toàn dân số.
+
+* **Về Giới tính:** Số lượng Nữ giới (Female) tham gia khảo sát lớn hơn đáng kể so với Nam giới (Male). Điều này có thể gây ra thiên kiến nếu mô hình không được điều chỉnh để phản ánh đúng trọng số giới tính.
+
+
+
+
+#### Thiên lệch báo cáo
+```{r}
+# So sánh tỷ lệ Vận động và Nghiện rượu nặng
+p_phys_bias <- ggplot(df_viz, aes(x = PhysActivity, fill = PhysActivity)) +
+  geom_bar(width = 0.5) +
+  geom_text(aes(label = paste0(round(after_stat(count)/sum(after_stat(count))*100, 1), "%")), 
+            stat = "count", vjust = -0.5, size = 4, fontface = "bold") +
+  scale_fill_brewer(palette = "Set2") +
+  labs(title = "Báo cáo Vận động thể chất", x = "Có vận động?", y = "Số lượng") +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  theme_minimal() + theme(legend.position = "none")
+
+# Biểu đồ Nghiện rượu với phần trăm
+p_alc_bias <- ggplot(df_viz, aes(x = HvyAlcoholConsump, fill = HvyAlcoholConsump)) +
+  geom_bar(width = 0.5) +
+  geom_text(aes(label = paste0(round(after_stat(count)/sum(after_stat(count))*100, 1), "%")), 
+            stat = "count", vjust = -0.5, size = 4, fontface = "bold") +
+  scale_fill_brewer(palette = "Set1") +
+  labs(title = "Báo cáo Nghiện rượu nặng", x = "Nghiện rượu?", y = "Số lượng") +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
+  theme_minimal() + theme(legend.position = "none")
+
+# Hiển thị lưới
+grid.arrange(p_phys_bias, p_alc_bias, ncol = 2)
+```
+
+
+**Nhận xét:**
+
+* **Vận động thể chất:** Tỷ lệ người báo cáo "Yes" (Có vận động) cao áp đảo.
+
+* **Nghiện rượu:** Tỷ lệ báo cáo "Yes" (Nghiện rượu nặng) cực kỳ thấp (khoảng 6%).
+
+**Kết luận:** Đây có thể là Thiên lệch mong muốn xã hội. Người tham gia thường có xu hướng khai báo thói quen tốt cao hơn thực tế và che giấu thói quen xấu để tạo hình ảnh tích cực. Điều này làm giảm tính chính xác của các biến lối sống khi dùng để dự báo bệnh.
+
+
+
+#### Thiên lệch sống sót
+```{r}
+# Tính tỷ lệ bệnh theo tuổi để thấy điểm sụt giảm cuối đồ thị
+survival_check <- df_clean %>%
+  group_by(Age) %>%
+  summarise(Diabetes_Rate = mean(Diabetes_012 == 2) * 100)
+
+ggplot(survival_check, aes(x = Age, y = Diabetes_Rate)) +
+  geom_line(color = "#e74c3c", size = 1) +
+  geom_point(color = "#c0392b", size = 2) +
+  annotate("rect", xmin = 12, xmax = 13.5, ymin = 18, ymax = 24, alpha = .2, fill = "blue") +
+  annotate("text", x = 11, y = 25, label = "Điểm sụt giảm do Survival Bias", color = "blue") +
+  labs(title = "Tỷ lệ mắc bệnh theo nhóm tuổi",
+       x = "Nhóm tuổi (1-13)", y = "Tỷ lệ mắc bệnh (%)") +
+  theme_minimal()
+```
+
+**Nhận xét:**
+
+* Hiện tượng: Tỷ lệ bệnh tăng đều nhưng lại giảm đột ngột ở nhóm tuổi 12 và 13 (trên 75-80 tuổi).
+
+* Giải thích: Đây là thiên lệch sống sót. Những người mắc tiểu đường nặng kèm biến chứng tim mạch thường có tuổi thọ thấp hơn và có thể là đã qua đời trước khi đạt đến nhóm tuổi này. Những người còn sống ở tuổi 80+ thường là những người có sức khỏe nền tảng rất tốt hoặc gen tốt, khiến tỷ lệ bệnh ở nhóm này trông có vẻ thấp đi một cách giả tạo.
+
+
+
+### Phân tích mối quan hệ giữa BMI và Diabets_012
+```{r}
+# 1. Bảng thống kê chi tiết BMI theo nhóm
+bmi_summary <- df_clean %>%
+  group_by(Diabetes_012) %>%
+  summarise(
+    Count = n(),
+    Mean_BMI = mean(BMI),
+    Median_BMI = median(BMI),
+    Obesity_Rate = mean(BMI >= 30) * 100 # Tỷ lệ béo phì
+  )
+
+print(bmi_summary)
+
+# 2. Trực quan hóa: Kết hợp Boxplot và Density Plot
+# Density plot giúp nhìn thấy hình dáng phân phối (độ nhọn, độ lệch) rõ hơn Boxplot
+ggplot(df_clean, aes(x = BMI, fill = factor(Diabetes_012))) +
+  geom_density(alpha = 0.5) +
+  scale_fill_manual(values = c("#66C2A5", "#FC8D62", "#8DA0CB"), 
+                    labels = c("0: Không", "1: Tiền tiểu đường", "2: Tiểu đường"),
+                    name = "Trạng thái") +
+  labs(title = "Mật độ phân phối BMI giữa các nhóm bệnh",
+       x = "Chỉ số BMI",
+       y = "Mật độ") +
+  theme_minimal()
+
+# 3. Phân tích nhóm Béo phì (BMI >= 30)
+# Tạo biến phân loại BMI
+df_bmi_cat <- df_clean %>%
+  mutate(BMI_Category = cut(BMI, 
+                            breaks = c(0, 18.5, 25, 30, 100),
+                            labels = c("Thiếu cân", "Bình thường", "Thừa cân", "Béo phì")))
+
+
+```
+
+**Nhận xét: ** 
+
+**Sự dịch chuyển của phân phối:**
+
+* Nhóm khỏe mạnh (Nhóm 0 - Màu xanh): Có đỉnh phân phối nhọn và nằm lệch về phía bên trái (khu vực BMI thấp, khoảng 22-25). Điều này cho thấy đa số người không mắc bệnh có chỉ số BMI nằm trong ngưỡng bình thường.
+
+* Nhóm bệnh lý (Nhóm 1 - Tiền tiểu đường & Nhóm 2 - Tiểu đường): Cả hai đường mật độ (màu cam và màu tím) đều có hình dáng tù hơn, trải rộng hơn và đỉnh dịch chuyển rõ rệt về phía bên phải (khu vực BMI cao, khoảng 30-35).
+
+**Sự tương đồng giữa tiền tiểu đường và tiểu đường:**
+
+* Đáng chú ý là phân phối BMI của nhóm Tiền tiểu đường (1) gần như trùng khớp với nhóm Tiểu đường (2).
+
+* Ý nghĩa: Điều này gợi ý rằng tình trạng thừa cân/béo phì thường xuất hiện trước khi bệnh tiểu đường chính thức phát tác. Do đó, BMI cao là một dấu hiệu cảnh báo sớm (early warning sign) quan trọng cho giai đoạn tiền tiểu đường.
+
+
+
+
+```{r}
+# Vẽ biểu đồ tỷ lệ bệnh theo phân loại BMI
+ggplot(df_bmi_cat, aes(x = BMI_Category, fill = factor(Diabetes_012))) +
+  geom_bar(position = "fill") +
+  scale_y_continuous(labels = scales::percent) +
+  scale_fill_manual(values = c("#66C2A5", "#FC8D62", "#8DA0CB"), 
+                  labels = c("0: Không", "1: Tiền tiểu đường", "2: Tiểu đường"),
+                  name = "Trạng thái") +
+  labs(title = "Tỷ lệ mắc Tiểu đường theo phân loại BMI",
+       x = "Phân loại BMI",
+       y = "Tỷ lệ phần trăm")
+```
+
+
+**Nhận xét: **
+
+**Xu hướng tăng tuyến tính:**
+
+* Ở nhóm "Thiếu cân" và "Bình thường", tỷ lệ mắc bệnh (phần màu tím và cam) rất thấp, chiếm phần thiểu số không đáng kể.
+
+* Ở nhóm "Thừa cân", tỷ lệ mắc bệnh bắt đầu tăng lên rõ rệt.
+
+* Đến nhóm "Béo phì", tỷ lệ mắc Tiền tiểu đường và Tiểu đường chiếm một tỷ trọng rất lớn (ước lượng khoảng 25-30% tổng số người trong nhóm này).
+
+**Kết luận về rủi ro:**
+
+* Người thuộc nhóm béo phì có xác suất mắc bệnh cao gấp nhiều lần so với người có cân nặng bình thường.
+
+* Điều này khẳng định giả thuyết: Kiểm soát cân nặng là yếu tố then chốt trong việc phòng ngừa bệnh tiểu đường.
+
+
+### Phân tích mối quan hệ giữa các bệnh thuộc nhóm bệnh nền với diabetes_012
+
+Giả thuyết: 
+
+* Giả thuyết không (H0): Không có mối liên hệ giữa các bệnh nền (Huyết áp cao, Cholesterol cao, Đột quỵ, Bệnh tim, Khó khăn đi lại) và tình trạng bệnh tiểu đường. Các biến này độc lập với nhau.
+
+* Giả thuyết đối (H1): Có mối liên hệ có ý nghĩa thống kê giữa các bệnh nền và tình trạng bệnh tiểu đường. Tỷ lệ mắc tiểu đường/tiền tiểu đường thay đổi đáng kể giữa nhóm có và không có các bệnh nền này.
+
+
+
+```{r, results='hold'}
+# Danh sách các biến bệnh nền
+disease_vars <- c("HighBP", "HighChol", "Stroke", "HeartDiseaseorAttack", "DiffWalk")
+
+# Hàm phân tích và vẽ biểu đồ cho biến nhị phân
+analyze_binary <- function(data, var_name, title_label) {
+  data[[var_name]] <- as.factor(data[[var_name]])
+  data$Diabetes_012 <- as.factor(data$Diabetes_012)   # Đảm bảo biến target cũng là factor
+  # 1. Tính bảng chéo và tỷ lệ
+  tbl <- table(data[[var_name]], data$Diabetes_012)
+  chisq_res <- chisq.test(tbl) # Kiểm định Chi-square
+  
+  # In kết quả kiểm định
+  cat(paste0("\n--- ", var_name, " ---\n"))
+  print(chisq_res)
+  
+  # 2. Vẽ biểu đồ
+  p <- ggplot(data, aes_string(x = var_name, fill = "Diabetes_012")) +
+    geom_bar(position = "fill") +
+    scale_y_continuous(labels = scales::percent) +
+    scale_fill_manual(values = c("#66C2A5", "#FC8D62", "#8DA0CB"), 
+                      labels = c("0: Không", "1: Tiền tiểu đường", "2: Tiểu đường")) +
+    labs(title = title_label, x = var_name, y = "Tỷ lệ %")
+    
+  return(p)
+}
+
+# Chạy phân tích cho 5 biến
+p1 <- analyze_binary(df_viz, "HighBP", "Huyết áp cao")
+p2 <- analyze_binary(df_viz, "HighChol", "Cholesterol cao")
+p3 <- analyze_binary(df_viz, "Stroke", "Đột quỵ")
+p4 <- analyze_binary(df_viz, "HeartDiseaseorAttack", "Bệnh tim")
+p5 <- analyze_binary(df_viz, "DiffWalk", "Khó khăn đi lại")
+# Hiển thị biểu đồ lưới
+grid.arrange(p1, p2, p3, p4, p5, ncol = 2)
+```
+
+
+
+**Nhận xét: ** 
+
+* Kiểm định thống kê: Tất cả các biến đều có p-value < 2.2e-16 (rất nhỏ), bác bỏ giả thuyết H0. Kết luận: Có mối liên hệ cực kỳ mạnh mẽ giữa các bệnh nền này và tiểu đường.
+
+* Tương quan thực tế: Nhìn vào biểu đồ, tỷ lệ mắc tiểu đường (phần màu tím) tăng vọt ở nhóm có bệnh nền (Cột Yes). Ví dụ: Người bị Huyết áp cao hoặc Bệnh tim có nguy cơ mắc tiểu đường cao gấp 2-3 lần người bình thường.
+
+### Phân tích mối quan hệ giữa các biến thuộc nhóm lối sống với diabetes_012
+
+Giả thuyết: 
+
+* Giả thuyết không (H0): Tình trạng bệnh tiểu đường độc lập với các thói quen lối sống (Hút thuốc, Vận động thể chất, Nghiện rượu, Ăn trái cây, Ăn rau).
+
+* Giả thuyết đối (H1): Các thói quen lối sống có mối liên hệ với tình trạng bệnh tiểu đường. Vận động và ăn rau/trái cây là yếu tố bảo vệ ($\rho < 0$ với rủi ro), trong khi hút thuốc là yếu tố nguy cơ.
+
+
+
+```{r, results='hold'}
+analyze_lifestyle_impact <- function(data, var_name, title_label) {
+  
+  # A. Xử lý dữ liệu
+  # Chuyển biến đang xét sang dạng Factor với nhãn No/Yes
+  data[[var_name]] <- factor(data[[var_name]], levels = c(0, 1), labels = c("No", "Yes"))
+  
+  # B. Tính toán thống kê
+  # Tạo bảng chéo giữa Biến lối sống và Bệnh tiểu đường (Chỉ lấy nhóm 2: Tiểu đường để so sánh rủi ro)
+  tbl <- table(data[[var_name]], data$Diabetes_012)
+  
+  # 1. Kiểm định Chi-square để lấy P-value
+  chisq_res <- chisq.test(tbl)
+  p_val <- chisq_res$p.value
+  
+  # 2. Tính tỷ lệ mắc bệnh (Nhóm 2) trong từng phân nhóm Yes/No
+  # Tỷ lệ người bị bệnh trong nhóm No
+  prop_no  <- prop.table(tbl, 1)["No", "2"] 
+  # Tỷ lệ người bị bệnh trong nhóm Yes
+  prop_yes <- prop.table(tbl, 1)["Yes", "2"] 
+  
+  
+  cat(paste0("\n### Phân tích biến: ", title_label, "\n"))
+  cat(paste("- **P-value:**", format.pval(p_val, digits = 4, eps = 0.001), "\n"))
+  cat(paste("- **Tỷ lệ bệnh nhóm 'No':**", round(prop_no * 100, 2), "%\n"))
+  cat(paste("- **Tỷ lệ bệnh nhóm 'Yes':**", round(prop_yes * 100, 2), "%\n"))
+
+  p <- ggplot(data, aes_string(x = var_name, fill = "factor(Diabetes_012)")) +
+    geom_bar(position = "fill") +
+    scale_y_continuous(labels = scales::percent) +
+    scale_fill_manual(values = c("#66C2A5", "#FC8D62", "#8DA0CB"), 
+                      labels = c("0: Không", "1: Tiền TĐ", "2: Tiểu đường"),
+                      name = "Trạng thái") +
+    labs(title = title_label, x = "Trạng thái (Yes/No)", y = "Tỷ lệ %") +
+    theme_minimal()
+  
+  return(p)
+}
+
+# 2. Thực hiện chạy hàm cho các biến
+# Lưu ý: Kết quả thống kê sẽ được in ra ngay phía trên biểu đồ trong file RMarkdown
+p_smoke <- analyze_lifestyle_impact(df_clean, "Smoker", "Hút thuốc")
+p_phys  <- analyze_lifestyle_impact(df_clean, "PhysActivity", "Vận động thể chất")
+p_alc   <- analyze_lifestyle_impact(df_clean, "HvyAlcoholConsump", "Nghiện rượu")
+p_fruit <- analyze_lifestyle_impact(df_clean, "Fruits", "Ăn trái cây")
+p_veg   <- analyze_lifestyle_impact(df_clean, "Veggies", "Ăn rau xanh")
+
+# 3. Sắp xếp biểu đồ
+grid.arrange(p_smoke, p_phys, p_alc, p_fruit, p_veg, ncol = 2)
+```
+
+
+**Nhận xét: **
+
+Dựa trên kết quả kiểm định Chi-square (P-value) và so sánh tỷ lệ mắc bệnh thực tế giữa các nhóm, ta có những kết luận sau:
+
+**1. Các yếu tố Tích cực**
+Các biến số này có **P-value < 0.001** (có ý nghĩa thống kê) và tỷ lệ mắc bệnh ở nhóm "Yes" thấp hơn đáng kể so với nhóm "No".
+
+* **Vận động thể chất (`PhysActivity`):** Nhóm có vận động thể chất có tỷ lệ mắc tiểu đường thấp hơn hẳn (khoảng một nửa) so với nhóm lười vận động. Điều này khẳng định vai trò then chốt của việc tiêu hao năng lượng trong việc kiểm soát đường huyết.
+
+* **Chế độ dinh dưỡng (`Fruits` & `Veggies`):** Việc ăn trái cây và rau xanh hàng ngày cũng cho thấy tác động tích cực (giảm tỷ lệ bệnh). Mặc dù mức độ chênh lệch không "sốc" như vận động thể chất, nhưng nó nhất quán: dinh dưỡng lành mạnh là một tấm khiên bảo vệ cơ thể.
+
+**2. Các yếu tố Tiêu cực:**
+
+* **Hút thuốc (`Smoker`):** Tỷ lệ mắc bệnh ở nhóm từng hút thuốc cao hơn nhóm chưa bao giờ hút. Đây là một yếu tố nguy cơ (Negative Impact). Hút thuốc không chỉ ảnh hưởng đến phổi mà còn gây viêm hệ thống, làm tăng kháng insulin.
+
+**3. Nghịch lý:**
+
+* **Nghiện rượu (`HvyAlcoholConsump`):**
+
+    * *Hiện tượng:* Dữ liệu cho thấy nhóm nghiện rượu nặng lại có tỷ lệ tiểu đường **thấp hơn** nhóm không uống/uống ít.
+    
+    * *Giải thích:* Đây KHÔNG có nghĩa là uống rượu giúp trị tiểu đường. Đây là hiện tượng **"Nhân quả ngược" (Reverse Causality)**.
+    
+    * *Lý do thực tế:* Những người đã bị chẩn đoán mắc bệnh mãn tính (tiểu đường, tim mạch, gan) thường bị bác sĩ yêu cầu kiêng rượu tuyệt đối. Do đó, họ chuyển từ nhóm "Uống nhiều" sang nhóm "Không uống". Vì vậy, nhóm "Không uống" hiện tại lại chứa nhiều người bệnh nặng, làm méo mó số liệu thống kê.
+
+
+### Phân tích các biến thuộc nhóm tiếp cận y tế với diabetes_012
+
+**Giả thuyết:** 
+
+* Giả thuyết không ($H_0$): Việc có bảo hiểm y tế hoặc rào cản về chi phí khám bệnh không có mối liên hệ với việc phát hiện/tình trạng bệnh tiểu đường.
+
+* Giả thuyết đối ($H_1$): Khả năng tiếp cận y tế và rào cản chi phí có liên quan đáng kể đến tình trạng bệnh tiểu đường (có thể phản ánh qua việc chẩn đoán muộn hoặc quản lý bệnh kém).
+
+```{r, results='hold'}
+p_insur <- analyze_lifestyle_impact(df_clean, "AnyHealthcare", "Có Bảo hiểm Y tế")
+p_cost  <- analyze_lifestyle_impact(df_clean, "NoDocbcCost", "Rào cản chi phí y tế")
+
+grid.arrange(p_insur, p_cost, ncol = 2)
+```
+
+**Nhận xét: **
+
+**Bảo hiểm Y tế(AnyHeathcare):**
+
+* Kết quả thống kê: P-value < 0.001 (Có ý nghĩa thống kê).
+
+* Nghịch lý: Nhóm có BHYT lại có tỷ lệ mắc bệnh cao hơn nhóm không có.
+
+* Giải thích: Đây là hiện tượng thường gặp. Người lớn tuổi (nhóm nguy cơ cao) thường có BHYT (như Medicare ở Mỹ hoặc hưu trí). Ngược lại, người trẻ khỏe mạnh thường chủ quan không mua BHYT. Do đó, biến này phản ánh đặc điểm nhân khẩu học nhiều hơn là rủi ro bệnh học.
+
+**Rào cản chi phí (NoDocbcCost):**
+
+* Kết quả thống kê: P-value < 0.001.
+
+* Tác động Tiêu cực: Những người từng không dám đi khám bệnh vì lo ngại chi phí có tỷ lệ mắc tiểu đường cao hơn rõ rệt.
+
+* Ý nghĩa: Khó khăn tài chính là rào cản lớn khiến bệnh nhân không được tầm soát sớm, dẫn đến khi phát hiện thì bệnh đã tiến triển nặng (từ Tiền tiểu đường sang Tiểu đường).
+
+
+### Phân tích biến sức khỏe thể chất và tinh thần với diebets_012
+
+Giả thuyết: 
+
+* Giả thuyết không ($H_0$): Trung bình về số ngày có sức khỏe thể chất/tinh thần kém là giống nhau giữa 3 nhóm: Không bị, Tiền tiểu đường và Tiểu đường.
+
+* Giả thuyết đối ($H_1$): Ít nhất một nhóm có trung bình về số ngày sức khỏe kém khác biệt so với các nhóm còn lại.
+
+
+```{r, results='hold'}
+# Số ngày sức khỏe kém (PhysHlth, MentHlth)
+# Tính trung bình để so sánh độ lớn
+health_stats <- df_clean %>%
+  group_by(Diabetes_012) %>%
+  summarise(
+    Mean_PhysHlth = mean(PhysHlth),
+    Mean_MentHlth = mean(MentHlth)
+  )
+print(health_stats)
+
+# Kiểm định Kruskal-Wallis (Dùng cho dữ liệu không phân phối chuẩn)
+kruskal_phys <- kruskal.test(PhysHlth ~ Diabetes_012, data = df_clean)
+kruskal_ment <- kruskal.test(MentHlth ~ Diabetes_012, data = df_clean)
+
+cat("\n--- KẾT QUẢ KIỂM ĐỊNH KRUSKAL-WALLIS ---\n")
+cat("1. Sức khỏe Thể chất (PhysHlth): p-value", format.pval(kruskal_phys$p.value, eps=0.001), "\n")
+cat("2. Sức khỏe Tinh thần (MentHlth): p-value", format.pval(kruskal_ment$p.value, eps=0.001), "\n")
+
+
+# Vẽ biểu đồ so sánh
+df_long_health <- melt(df_clean[, c("Diabetes_012", "PhysHlth", "MentHlth")], id.vars = "Diabetes_012")
+
+ggplot(df_long_health, aes(x = factor(Diabetes_012), y = value, fill = variable)) +
+  stat_summary(fun = mean, geom = "bar", position = "dodge") +
+  scale_fill_brewer(palette = "Pastel1", labels = c("Sức khỏe Thể chất", "Sức khỏe Tinh thần")) +
+  labs(title = "Gánh nặng bệnh tật lên chất lượng cuộc sống", 
+       subtitle = "Số ngày ốm/stress trung bình trong 30 ngày qua",
+       x = "Nhóm bệnh (0: Không, 1: Tiền TĐ, 2: Tiểu đường)", 
+       y = "Số ngày trung bình") +
+  theme_minimal()
+```
+
+**Nhận xét: **
+
+**Sức khỏe Thể chất (PhysHlth):**
+
+* Kiểm định Kruskal-Wallis: P-value < 0.001, xác nhận sự khác biệt rất lớn giữa các nhóm.
+
+* Thực tế: Người bệnh tiểu đường (Nhóm 2) chịu đựng trung bình khoảng 8 ngày sức khỏe kém mỗi tháng, gấp đôi so với người khỏe mạnh (~3-4 ngày). Điều này cho thấy gánh nặng thể chất của bệnh là rất lớn (biến chứng, mệt mỏi).
+
+**Sức khỏe Tinh thần (MentHlth):**
+
+* Kiểm định Kruskal-Wallis: P-value < 0.001.
+
+* Thực tế: Người bệnh tiểu đường cũng gặp nhiều vấn đề về tinh thần (stress, lo âu) hơn, với trung bình khoảng 4-5 ngày kém mỗi tháng so với ~3 ngày ở người thường.
+
+**Ngược lại, **sức khỏe thể chất và tinh thần kém cũng sẽ dẫn đến khả năng mắc bệnh tiểu đường:
+
+* 1. Sức khỏe Thể chất (PhysHlth) – Rào cản vận động:
+
+  * Cơ chế tác động: Những người có số ngày sức khỏe thể chất kém cao thường gặp khó khăn trong việc duy trì hoạt động thể chất đều đặn. Điều này tạo ra một vòng lặp tiêu cực: Sức khỏe kém → Ít vận động → Tăng BMI và kháng Insulin → Tăng nguy cơ mắc tiểu đường.
+
+  * Dấu hiệu dự báo: Tỷ lệ 34.1% người béo phì cực đoan gặp khó khăn khi đi bộ (DiffWalk) chính là minh chứng cho việc sức khỏe thể chất suy giảm trầm trọng sẽ thúc đẩy bệnh tiểu đường tiến triển nhanh hơn.
+
+* 2. Sức khỏe Tinh thần (MentHlth) – Ảnh hưởng đến lối sống:
+
+  * Cơ chế tác động: Stress, lo âu và trầm cảm mãn tính (thể hiện qua số ngày MentHlth cao) thường dẫn đến các hành vi lối sống tiêu cực như: ăn uống không kiểm soát, mất ngủ hoặc lạm dụng chất kích thích.
+
+  * Tác động sinh học: Căng thẳng tinh thần kích thích cơ thể tiết ra Cortisol – một loại hormone làm tăng đường huyết và gây tích tụ mỡ bụng. Do đó, một người có số ngày sức khỏe tinh thần kém kéo dài sẽ có rủi ro chuyển từ nhóm "Tiền tiểu đường" sang "Tiểu đường" cao hơn nhóm có tâm lý ổn định.
+
+**Kết luận:** Tiểu đường không chỉ tàn phá thể xác mà còn gây áp lực lớn lên tinh thần người bệnh. Việc điều trị cần kết hợp cả hỗ trợ tâm lý. Và việc duy trì sức khỏe thể chất và tinh thần ổn định cũng sẽ giúp giảm thiểu nguy cơ mắc bệnh. 
+
+
+### Phân tích các biến thuộc nhóm kinh tế - xã hội và độ tuổi so với diebetes_012
+
+#### Kinh tế - Xã hội
+
+Giả thuyết:
+
+* Giả thuyết không ($H_0$): Không có mối liên hệ giữa mức thu nhập và tỷ lệ mắc bệnh tiểu đường. Tỷ lệ bệnh đồng đều giữa các tầng lớp thu nhập.
+
+* Giả thuyết đối ($H_1$): Có mối liên hệ có ý nghĩa thống kê giữa thu nhập và tiểu đường. Cụ thể hơn, tồn tại một xu hướng (trend) tỷ lệ bệnh thay đổi theo mức thu nhập.
+
+
+```{r, results='hold'}
+# 1. Chuẩn bị bảng chéo giữa Income và Diabetes_012
+income_diabetes_table <- table(df_clean$Income, df_clean$Diabetes_012)
+
+# 2. Thực hiện kiểm định Chi-square để xác định mối liên hệ
+chi2_income <- chisq.test(income_diabetes_table)
+
+# 3. In kết quả
+print(chi2_income)
+
+# 4. Kiểm định xu hướng (Cochran-Armitage) 
+# Chuyển về bảng 2 cột: Có bệnh (2) và Không/Tiền TĐ (0,1) để xét xu hướng
+prop_trend <- prop.trend.test(
+  x = income_diabetes_table[, "2"], 
+  n = rowSums(income_diabetes_table)
+)
+print(prop_trend)
+
+
+# 5. Tính toán tỷ lệ bệnh theo từng mức Thu nhập
+income_trend <- df_clean %>%
+  group_by(Income) %>%
+  summarise(
+    Total = n(),
+    Diabetes_Rate = mean(Diabetes_012 == 2) * 100,
+    .groups = 'drop'
+  )
+
+# 6. Vẽ biểu đồ đường
+p_income_trend <- ggplot(income_trend, aes(x = factor(Income), y = Diabetes_Rate, group = 1)) +
+  # Vẽ đường kẻ
+  geom_line(color = "#2c3e50", size = 1.2) +
+  # Vẽ các điểm nút
+  geom_point(color = "#e74c3c", size = 3) +
+  # Thêm nhãn giá trị tại mỗi điểm
+  geom_text(aes(label = paste0(round(Diabetes_Rate, 1), "%")), 
+            vjust = -1, size = 3.5, fontface = "bold") +
+  # Định dạng trục và tiêu đề
+  labs(title = "Biểu đồ đường giữa Thu nhập và Tỷ lệ mắc Tiểu đường",
+       x = "Mức Thu nhập (1: Thấp nhất -> 8: Cao nhất)",
+       y = "Tỷ lệ mắc Tiểu đường (%)") +
+  # Tăng giới hạn trục Y để nhãn không bị mất
+  expand_limits(y = max(income_trend$Diabetes_Rate) + 5) +
+  theme_minimal() +
+  theme(plot.title = element_text(face = "bold", size = 14),
+        axis.title = element_text(face = "italic"))
+
+print(p_income_trend)
+```
+
+
+**Nhận xét: **
+
+* Kiểm định thống kê:
+
+  * Giá trị p-value: Kết quả kiểm định Chi-square và Trend test đều cho p-value < 0.001, xác nhận mối liên hệ giữa thu nhập và tiểu đường là cực kỳ có ý nghĩa thống kê.
+
+  * Xu hướng: Kiểm định xu hướng xác nhận có một "đường dốc y tế" (health gradient) rõ rệt: khi thu nhập tăng, rủi ro mắc bệnh giảm xuống một cách hệ thống.
+
+* Biểu đồ:
+
+  * Xu hướng chủ đạo: Tỷ lệ mắc bệnh giảm liên tục từ mức thu nhập 2 (26.2%) xuống mức thu nhập 8 (9.8%). Điều này minh chứng cho tầm quan trọng của địa vị kinh tế (SES) đối với sức khỏe: thu nhập cao giúp tiếp cận thực phẩm dinh dưỡng và dịch vụ y tế tốt hơn.
+
+  * Độ dốc: Tỷ lệ bệnh giảm mạnh nhất ở các mức thu nhập trung bình (từ mức 2 đến mức 6), cho thấy sự cải thiện thu nhập ở nhóm này mang lại hiệu quả phòng bệnh rõ rệt nhất.
+
+  * Nhóm an toàn nhất: Những người ở mức thu nhập 8 (cao nhất) có tỷ lệ mắc bệnh thấp nhất, chỉ 9.8%, thấp hơn gần 3 lần so với nhóm thu nhập thấp.
+
+* Tuy nhiên giai đoạn 1 lại có tỷ lệnh mắc bệnh thấp hơn mức 2.
+
+  * **Giải thích:**
+
+    * Sự hỗ trợ từ các chính sách phúc lợi: Tại Mỹ (nguồn của dữ liệu BRFSS), những người ở mức thu nhập cực thấp (Mức 1) thường thuộc diện được hưởng trợ cấp y tế chính phủ toàn diện. Ngược lại, những người ở Mức 2 có thể rơi vào nhóm "nghèo nhưng không đủ nghèo để nhận trợ cấp", dẫn đến việc họ không có bảo hiểm y tế hoặc không dám đi khám vì chi phí, làm tình trạng bệnh nặng hơn.
+
+    * Cơ cấu độ tuổi: Nhóm thu nhập Mức 1 có thể bao gồm một lượng lớn sinh viên hoặc những người trẻ mới đi làm nhưng chưa có thu nhập cao. Vì tuổi trẻ là yếu tố bảo vệ tự nhiên chống lại tiểu đường, họ làm giảm tỷ lệ bệnh trung bình của nhóm này xuống. Nhóm Mức 2 thường là những người lao động phổ thông, trung niên, có thu nhập ổn định nhưng thấp, đây lại là độ tuổi bắt đầu phát bệnh mạnh mẽ.
+
+    * Thiên lệch báo cáo: Vì tiểu đường thường được xác định qua việc đi khám bác sĩ, những người ở Mức 1 nếu quá nghèo và không có bảo hiểm có thể chưa từng được chẩn đoán, dẫn đến việc họ báo cáo là "Không bị bệnh" dù thực tế có thể đang mắc bệnh. Mức 2 có thu nhập nhỉnh hơn, bắt đầu đi khám nhiều hơn nên tỷ lệ bệnh được phát hiện và ghi nhận tăng lên.
+
+
+
+#### Độ tuổi
+
+Giả thuyết:
+
+* Giả thuyết không ($H_0$): Không có mối quan hệ tương quan giữa độ tuổi và tình trạng bệnh tiểu đường (rho = 0). Tuổi tác không ảnh hưởng đến rủi ro mắc bệnh.
+
+* Giả thuyết đối ($H_1$): Có mối quan hệ tương quan (tỷ lệ thuận) giữa độ tuổi và tình trạng bệnh tiểu đường(rho > 0). Càng lớn tuổi, rủi ro mắc bệnh tiểu đường hoặc tiền tiểu đường càng tăng
+
+
+
+```{r, results='hold'}
+age_trend <- df_clean %>%
+  group_by(Age) %>%
+  summarise(
+    Total = n(),
+    Diabetes_Rate = mean(Diabetes_012 == 2) * 100
+  )
+
+# Biểu đồ xu hướng theo Tuổi
+p_age_trend <- ggplot(age_trend, aes(x = Age, y = Diabetes_Rate)) +
+  geom_line(color = "#e74c3c", linewidth = 1.2) +
+  geom_point(size = 3, color = "#c0392b") +
+  geom_smooth(method = "lm", se = FALSE, linetype = "dashed", color = "gray", linewidth = 0.5) + # Đường xu hướng tuyến tính
+  labs(title = "Tỷ lệ bệnh theo độ tuổi", 
+       x = "Nhóm tuổi (1: 18-24 -> 13: 80+)", 
+       y = "Tỷ lệ mắc Tiểu đường (%)") +
+  theme_minimal()
+
+# Dùng Spearman vì Age và Income là biến thứ bậc (Ordinal)
+cor_age <- cor.test(as.numeric(df_clean$Age), as.numeric(df_clean$Diabetes_012), method = "spearman")
+
+cat("Tuổi (Age): rho =", round(cor_age$estimate, 3), "| p-value", format.pval(cor_age$p.value, eps=0.001), "\n")
+
+grid.arrange(p_age_trend, ncol = 1)
+```
+
+
+
+**Nhận xét: **
+
+* **Xu hướng:** Biểu đồ đường màu đỏ cho thấy một độ dốc đi lên rất đều đặn và mạnh mẽ. Tỷ lệ mắc tiểu đường tăng dần từ mức rất thấp (~1-2%) ở nhóm thanh niên (18-24 tuổi) và đạt đỉnh điểm (~25%) ở nhóm cao niên (70-74 tuổi).
+
+* **Kết quả thống kê:** Hệ số tương quan Spearman dương (**rho > 0, p-value < 0.001**) khẳng định tuổi tác là một trong những yếu tố nguy cơ tự nhiên lớn nhất. Càng lớn tuổi, chức năng chuyển hóa càng suy giảm, làm tăng khả năng mắc bệnh.
+
+
+### Phân tích mối quan hệ giữa giới tính và Diebetes_012
+
+Giả thuyết:
+
+* Giả thuyết không ($H_0$): Giới tính và tình trạng tiểu đường độc lập.
+
+* Giả thuyết đối ($H_1$): Giới tính và tình trạng tiểu đường có mối liên hệ.
+
+
+```{r, results='hold'}
+# 1. Tạo bảng chéo và Kiểm định Chi-square
+sex_diabetes_table <- table(df_clean$Sex, df_clean$Diabetes_012)
+rownames(sex_diabetes_table) <- c("Nữ", "Nam")
+colnames(sex_diabetes_table) <- c("Không bệnh", "Tiền TĐ", "Tiểu đường")
+
+chi2_test <- chisq.test(sex_diabetes_table)
+
+# 2. In kết quả thống kê
+cat("--- KẾT QUẢ KIỂM ĐỊNH CHI-SQUARE ---\n")
+print(chi2_test)
+cat("\n--- BẢNG TẦN SUẤT CHI TIẾT ---\n")
+print(sex_diabetes_table)
+
+# 3. Trực quan hóa 
+p_sex_impact <- df_clean %>%
+  mutate(Sex_Label = factor(Sex, levels = c(0, 1), labels = c("Nữ", "Nam")),
+         Diabetes_Label = factor(Diabetes_012, levels = c(0, 1, 2), 
+                                 labels = c("Không bệnh", "Tiền TĐ", "Tiểu đường"))) %>%
+  group_by(Sex_Label, Diabetes_Label) %>%
+  summarise(count = n(), .groups = 'drop') %>%
+  group_by(Sex_Label) %>%
+  mutate(percent = count / sum(count) * 100) %>%
+  
+  ggplot(aes(x = Sex_Label, y = count, fill = Diabetes_Label)) +
+  geom_bar(stat = "identity", position = "stack", width = 0.6, color = "white", size = 0.2) +
+  geom_text(aes(label = paste0(round(percent, 1), "%")), 
+            position = position_stack(vjust = 0.5), 
+            size = 3.5, fontface = "bold", color = "white") +
+  scale_fill_manual(values = c("Không bệnh" = "#66C2A5", 
+                               "Tiền TĐ" = "#FC8D62", 
+                               "Tiểu đường" = "#8DA0CB")) +
+  labs(title = "Tình trạng bệnh theo Giới tính",,
+       x = "Giới tính", 
+       y = "Số lượng quan sát (N)",
+       fill = "Trạng thái sức khỏe") +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 16, hjust = 0.5),
+    plot.subtitle = element_text(size = 12, hjust = 0.5, color = "gray30"),
+    legend.position = "bottom",
+    axis.text = element_text(size = 11),
+    panel.grid.major.x = element_blank()
+  )
+
+print(p_sex_impact)
+```
+
+
+
+**Nhận xét:**
+
+* Sự chênh lệch quy mô mẫu: Cột của Nữ giới cao hơn rõ rệt so với Nam giới, phản ánh sự thiên lệch trong quá trình thu thập dữ liệu (Nữ giới chiếm 56.1% tổng mẫu).
+
+* Cấu trúc phân bổ bệnh: Mặc dù tổng số lượng khác nhau, nhưng tỷ lệ mắc bệnh ở cả hai giới tính có vẻ khá tương đồng. Tuy nhiên, tỷ lệ mắc bệnh ở Nam (16.6%) thường có chiếm tỷ trọng lớn hơn một chút so với Nữ (14.2%).
+
+* Nhóm Tiền tiểu đường: Cả hai giới tính đều có tỷ lệ tiền tiểu đường (màu cam) rất thấp (khoảng 2%), cho thấy đây là nhóm đối tượng khó phát hiện nhất trong cộng đồng bất kể giới tính.
+
+* Ý nghĩa thống kê: Với kết quả kiểm định thường trả về p-value < 2.2e-16 (nhỏ hơn rất nhiều so với ngưỡng 0.05), chúng ta có đủ bằng chứng để bác bỏ giả thuyết H0.
+
+* **Kết luận:** Giới tính và tình trạng tiểu đường có mối liên hệ có ý nghĩa thống kê.
+
+
+### Phân tích các biến đặc trưng mới
+```{r, fig.width=10, fig.height=14}
+
+# Bảng màu đại diện
+my_palette <- c("No Diabetes" = "#43a047", "Pre-diabetes" = "#fdd835", "Diabetes" = "#e53935")
+
+# Biểu đồ 1: Disease Severity
+p1 <- ggplot(df_model, aes(x = Diabetes_Label, y = disease_severity, fill = Diabetes_Label)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  labs(title = "Chỉ số Nghiêm trọng Bệnh lý", 
+       x = "", y = "Disease Severity (0-6)") +
+  scale_fill_manual(values = my_palette) +
+  theme_minimal() + theme(legend.position = "none")
+
+# Biểu đồ 2: Metabolic Effort Ratio
+p2 <- ggplot(df_model, aes(x = Diabetes_Label, y = metabolic_effort_ratio, fill = Diabetes_Label)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  scale_y_continuous(limits = c(0, 0.2)) +
+  labs(title = "Tỷ lệ Nỗ lực Chuyển hóa", 
+       x = "", y = "Effort / BMI") +
+  scale_fill_manual(values = my_palette) +
+  theme_minimal() + theme(legend.position = "none")
+
+# Biểu đồ 3: Healthy Habits 
+p3 <- ggplot(df_model, aes(x = Diabetes_Label, y = healthy_habits, fill = Diabetes_Label)) +
+  geom_violin(alpha = 0.5) +
+  geom_boxplot(width = 0.1, color = "black", outlier.shape = NA) +
+  labs(title = "Điểm Thói quen Lành mạnh", 
+       x = "", y = "Score (0-4)") +
+  scale_fill_manual(values = my_palette) +
+  theme_minimal() + theme(legend.position = "none")
+
+# Biểu đồ 4: SES Level
+p4 <- df_model %>%
+  count(SES_level, Diabetes_Label) %>%
+  group_by(SES_level) %>%
+  mutate(pct = n/sum(n)) %>%
+  ggplot(aes(x = SES_level, y = pct, fill = Diabetes_Label)) +
+  geom_col(position = "fill") +
+  scale_y_continuous(labels = scales::percent) +
+  labs(title = "Tỷ lệ bệnh theo Địa vị Kinh tế (SES)", 
+       x = "SES Level", y = "Tỷ lệ phần trăm") +
+  scale_fill_manual(values = my_palette) +
+  theme_minimal() + theme(legend.position = "bottom")
+
+(p1 | p2) / (p3 | p4) + 
+  plot_annotation(theme = theme(plot.title = element_text(size = 18, face = "bold", hjust = 0.5)))
+```
+
+
+
+
+### Phân tích các yếu tố liên quan đến Tiền tiểu đường
+```{r}
+# 1. Tạo bảng tổng hợp so sánh chỉ số trung bình giữa 3 nhóm
+prediabetes_profile <- df_clean %>%
+  group_by(Diabetes_012) %>%
+  summarise(
+    Avg_BMI = mean(BMI),
+    Avg_Age_Group = mean(as.numeric(Age)),
+    Rate_HighBP = mean(HighBP) * 100,      # Tỷ lệ % Cao huyết áp
+    Rate_HighChol = mean(HighChol) * 100,  # Tỷ lệ % Mỡ máu cao
+    Rate_PhysActivity = mean(PhysActivity) * 100 # Tỷ lệ % Có vận động
+  )
+
+print(prediabetes_profile)
+
+# 2. Trực quan hóa: Sự "leo thang" của các yếu tố nguy cơ
+# Chuyển dữ liệu sang dạng dài (Long format) để vẽ biểu đồ so sánh
+library(reshape2)
+df_compare <- melt(prediabetes_profile, id.vars = "Diabetes_012")
+
+# Vẽ biểu đồ
+ggplot(df_compare, aes(x = variable, y = value, fill = factor(Diabetes_012))) +
+  geom_col(position = "dodge", width = 0.7) +
+  scale_fill_manual(values = c("#66C2A5", "#FC8D62", "#8DA0CB"), 
+                    labels = c("0: Khỏe mạnh", "1: Tiền TĐ", "2: Tiểu đường"),
+                    name = "Nhóm") +
+  geom_text(aes(label = round(value, 1)), 
+            position = position_dodge(width = 0.7), 
+            vjust = -0.5, size = 3) +
+  labs(title = "Sự leo thang của rủi ro: Từ Khỏe mạnh -> Tiền TĐ -> Tiểu đường",
+       x = "Các chỉ số sức khỏe", 
+       y = "Giá trị trung bình / Tỷ lệ %") +
+  scale_x_discrete(labels = c("BMI TB", "Tuổi TB", "% Cao Huyết áp", "% Mỡ máu cao", "% Có Vận động")) +
+  theme_minimal() +
+  theme(legend.position = "top")
+```
+
+
+**Nhận xét: **
+
+Biểu đồ so sánh 3 nhóm mang lại những phát hiện quan trọng về nhóm **Tiền tiểu đường (Pre-diabetes)**:
+
+**1. Sự tương đồng đáng báo động với nhóm bệnh**
+
+* **Về BMI:** Nhóm Tiền tiểu đường có BMI trung bình (~31) **cao hơn** nhóm Khỏe mạnh (~28) và xấp xỉ nhóm Tiểu đường (~32).
+
+    * *Ý nghĩa:* Thừa cân/Béo phì là đặc điểm nhận diện sớm rõ ràng nhất. Một người chưa bị tiểu đường nhưng có BMI > 30 cần được đưa vào nhóm theo dõi sát sao.
+    
+* **Về Bệnh nền (HighBP & HighChol):**
+
+    * Tỷ lệ Cao huyết áp ở nhóm Tiền tiểu đường là **~62%**,gần gấp đôi nhóm Khỏe mạnh (~38%) và tiệm cận nhóm Tiểu đường (~75%).
+    
+    * Tương tự với Mỡ máu cao (HighChol).
+    
+    * *Kết luận:* Các rối loạn chuyển hóa (Metabolic Syndrome) đã xuất hiện rầm rộ ở giai đoạn Tiền tiểu đường chứ không đợi đến khi phát bệnh.
+
+**2. Cơ hội phòng ngừa**
+
+* **Về Vận động (PhysActivity):** Tỷ lệ vận động ở nhóm Tiền tiểu đường (~68%) vẫn cao hơn nhóm Tiểu đường (~63%).
+
+* **Chiến lược:** Nhóm Tiền tiểu đường vẫn còn khả năng vận động tốt hơn nhóm bệnh nặng. Đây là "cửa sổ vàng" để bác sĩ chỉ định can thiệp lối sống (tăng cường tập luyện, giảm cân) nhằm đảo ngược quá trình bệnh lý, đưa họ trở về nhóm Khỏe mạnh (0) thay vì trượt dài sang nhóm Tiểu đường (2).
+
+
+# Chuẩn bị dữ liệu cho mô hình
+## Chuyển biến mục tiêu sang Factor
+```{r}
+df_model <- df_model %>%
+  mutate(Diabetes_012 = factor(Diabetes_012, 
+                               levels = c(0, 1, 2), 
+                               labels = c("NoDiabetes", "PreDiabetes", "Diabetes")))
+```
+
+## Xử lý các biến ordinal
+```{r}
+df_model$Income <- as.numeric(df_model$Income)
+df_model$Education <- as.numeric(df_model$Education)
+```
+
+## Chia tập train/test
+```{r}
+set.seed(42)
+trainIndex <- createDataPartition(df_model$Diabetes_012, p = 0.8, list = FALSE)
+
+train_data <- df_model[trainIndex, ]
+test_data  <- df_model[-trainIndex, ]
+
+cat("Kích thước tập Train:", nrow(train_data), "\n")
+cat("Kích thước tập Test:", nrow(test_data), "\n")
+```
+
+## Xử lý ngoại lai
+```{r}
+cap_outliers_train <- function(train, test, var) {
+  Q1 <- quantile(train[[var]], 0.25, na.rm = TRUE)
+  Q3 <- quantile(train[[var]], 0.75, na.rm = TRUE)
+  IQR_val <- Q3 - Q1
+  
+  lower <- Q1 - 1.5 * IQR_val
+  upper <- Q3 + 1.5 * IQR_val
+  
+  train[[var]][train[[var]] < lower] <- lower
+  train[[var]][train[[var]] > upper] <- upper
+  
+  test[[var]][test[[var]] < lower]  <- lower
+  test[[var]][test[[var]] > upper]  <- upper
+  
+  list(train = train, test = test)
+}
+
+```
+
+```{r}
+capped <- cap_outliers_train(train_data, test_data, "BMI")
+
+train_data <- capped$train
+test_data  <- capped$test
+```
+
+Sau khi chia dữ liệu thành train/test, xử lý ngoại lai cho biến BMI bằng phương pháp winsorization dựa trên khoảng tứ phân vị (IQR). Các ngưỡng cắt được ước lượng hoàn toàn từ tập train và sau đó được áp dụng cho cả tập train và tập test nhằm tránh hiện tượng rò rỉ dữ liệu (data leakage). Cách tiếp cận này giúp ổn định mô hình trong khi vẫn bảo toàn thông tin phân bố của dữ liệu kiểm tra.
+
+
+## Chuẩn hóa các biến liên tục
+```{r}
+# Cập nhật danh sách các biến cần chuẩn hóa
+vars_to_scale <- c("BMI", "PhysHlth", "MentHlth") 
+
+preproc_values <- preProcess(train_data[, vars_to_scale], 
+                             method = c("center", "scale"))
+
+# Áp dụng chuẩn hóa
+train_data <- predict(preproc_values, train_data)
+test_data  <- predict(preproc_values, test_data)
+
+# Kiểm tra nhanh kết quả chuẩn hóa trên tập Train
+summary(train_data[, vars_to_scale])
+```
+
+
+# PHÂN TÍCH NÂNG CAO
+
+```{r}
+# Đọc dữ liệu
+df <- read_csv("diabetes_cleaned_featured.csv")
+```
+```{r}
+df$Income <- as.numeric(df$Income)
+df$Education <- as.numeric(df$Education)
+```
+
+
+## PHÂN TÍCH EDF ĐA NHÓM
+
+### Phân tích Tỷ lệ Thực nghiệm (EDF - Empirical Frequency)
+
+**Khái niệm:** EDF trong ngữ cảnh này là **Tỷ lệ mắc bệnh thực nghiệm** (Observed Rate). Nó biểu thị tần suất xuất hiện của biến cố (Tiểu đường/Tiền tiểu đường) được quan sát thực tế tại mỗi phân nhóm dữ liệu.
+
+**Ý nghĩa:** Biểu đồ EDF giúp nhận diện **xu hướng (Trend)**: Liệu khi mức độ rủi ro hoặc chỉ số xét nghiệm tăng lên, tỷ lệ mắc bệnh có tăng theo một cách nhất quán không? Đây là bằng chứng trực quan về mối quan hệ giữa biến độc lập và bệnh lý.
+
+**Công thức tính:** Tại một nhóm $i$ bất kỳ:
+$$EDF_i = \frac{\text{Số ca mắc bệnh trong nhóm } i}{\text{Tổng số đối tượng trong nhóm } i} \times 100\%$$
+
+
+```{r}
+# Hàm vẽ EDF cho cả 2 nhóm (Tiền tiểu đường & Tiểu đường)
+plot_edf_multi_group <- function(data, x_var, title_name) {
+  
+  # Tính toán tỷ lệ
+  edf_data <- data %>%
+    # Gom nhóm theo Biến X và Nhóm bệnh
+    group_by(!!sym(x_var), Diabetes_012) %>%
+    summarise(Count = n(), .groups = 'drop_last') %>%
+    # Tính tỷ lệ % trong từng nhóm X
+    mutate(EDF_Rate = Count / sum(Count)) %>% 
+    ungroup() %>%
+    # Chỉ giữ lại nhóm 1 (Tiền tiểu đường) và 2 (Tiểu đường) để vẽ
+    filter(Diabetes_012 %in% c("1", "2")) %>%
+    # Chuyển đổi sang Factor để tô màu và vẽ đúng thứ tự
+    mutate(
+      !!x_var := as.factor(!!sym(x_var)),
+      Diabetes_012 = factor(Diabetes_012, levels = c("1", "2"), 
+                            labels = c("Tiền tiểu đường", "Tiểu đường"))
+    )
+  
+  # Vẽ biểu đồ
+  ggplot(edf_data, aes(x = .data[[x_var]], y = EDF_Rate, 
+                       fill = Diabetes_012, group = Diabetes_012)) +
+    
+    # Vẽ cột ghép (Dodge) để so sánh 2 nhóm cạnh nhau
+    geom_bar(stat = "identity", position = position_dodge(width = 0.8), 
+             width = 0.7, alpha = 0.85) +
+    
+    # Vẽ đường nối xu hướng (Line) tương ứng cho từng màu
+    geom_line(aes(color = Diabetes_012), position = position_dodge(width = 0.8), 
+              size = 0.7, linetype = "dashed", show.legend = FALSE) +
+    geom_point(aes(color = Diabetes_012), position = position_dodge(width = 0.8), 
+               size = 1.7, show.legend = FALSE) +
+    
+    # Hiển thị số % trên đỉnh mỗi cột
+    geom_text(aes(label = percent(EDF_Rate, accuracy = 0.1)), 
+              position = position_dodge(width = 0.7),
+              vjust = -0.5, size = 2.3, fontface = "bold") +
+    
+    # Trang trí màu sắc (Vàng cam cho Tiền tiểu đường, Đỏ cho Tiểu đường)
+    scale_fill_manual(values = c("Tiền tiểu đường" = "#FFCC66", "Tiểu đường" = "#FF6666")) +
+    scale_color_manual(values = c("Tiền tiểu đường" = "#E6B800", "Tiểu đường" = "#CC0000")) +
+    
+    # Thiết lập trục và nhãn
+    scale_y_continuous(labels = scales::percent, limits = c(0, max(edf_data$EDF_Rate) * 1.3)) +
+    labs(title = title_name,
+         subtitle = "Tỷ lệ mắc bệnh thực nghiệm (EDF)",
+         x = NULL, 
+         y = "Tỷ lệ (%)",
+         fill = "Nhóm bệnh") +
+    
+    theme_minimal() +
+    theme(plot.title = element_text(face = "bold", hjust = 0.8),
+          axis.text.x = element_text(angle = 45, hjust = 1),
+          legend.position = "bottom")
+}
+
+# Danh sách biến cần vẽ
+vars_to_plot <- list(
+  list(var = "total_risk",       title = "Tỷ lệ theo Tổng hợp Rủi ro Bệnh nền"),
+  list(var = "disease_severity", title = "Tỷ lệ theo Mức độ Nghiêm trọng Bệnh lý"),
+  list(var = "healthy_habits",   title = "Tỷ lệ theo Điểm Lối sống Lành mạnh")
+)
+
+# Chạy vòng lặp và hiển thị
+plot_list <- lapply(vars_to_plot, function(item) {
+  plot_edf_multi_group(df, item$var, item$title)
+})
+
+# Hiển thị lưới biểu đồ
+grid.arrange(grobs = plot_list, ncol = 2)
+```
+
+
+
+Quan sát chung: Có sự phân hóa cực kỳ rõ rệt giữa nhóm Tiểu đường (Cột đỏ) và nhóm Tiền tiểu đường (Cột vàng). Các biến số đầu vào tác động mạnh mẽ đến tỷ lệ mắc Tiểu đường, trong khi tỷ lệ Tiền tiểu đường giữ ở mức thấp và ổn định (dao động nhẹ quanh 2-4%).
+
+ 1. "Tổng hợp Rủi ro" và "Mức độ Nghiêm trọng" là các chỉ báo dự báo cực mạnh
+  - Dữ liệu:
+    - Tại mức rủi ro thấp nhất (0), tỷ lệ Tiểu đường chỉ khoảng 1%.
+    - Tại mức rủi ro bệnh nền 4 và mức nghiêm trọng bệnh lý 6 (đều cao nhất), tỷ lệ này vọt lên 47.6% - 57.1%.
+  - Kết luận: Có mối quan hệ tương quan thuận rất chặt chẽ. Khi số lượng bệnh nền hoặc mức độ nghiêm trọng tăng, xác suất mắc tiểu đường tăng phi tuyến tính, với tốc độ gia tăng rất mạnh ở các nhóm rủi ro đầu.
+  - Hành động: Cần đặc biệt tập trung sàng lọc và can thiệp sớm ngay từ nhóm đối tượng có điểm rủi ro $\ge 1$. Đây được xem là "điểm gãy" quan trọng, vì giai đoạn chuyển tiếp từ nhóm 1 sang nhóm 2 ghi nhận mức tăng tỷ lệ mắc bệnh cao nhất (tăng đột biến thêm $\approx 14.3\%$), cao hơn nhiều so với đà tăng của các giai đoạn sau đó.
+  
+ 2. Lối sống lành mạnh là "lá chắn" giảm 50% rủi ro
+  - Dữ liệu:
+    - Nhóm có điểm lối sống thấp (0 - ít lành mạnh): Tỷ lệ tiểu đường là 22.6%.
+    - Nhóm có điểm lối sống cao (4 - rất lành mạnh): Tỷ lệ tiểu đường giảm còn 11.1%.
+  - Kết luận: Mối quan hệ tương quan nghịch. Việc duy trì thói quen lành mạnh không loại bỏ hoàn toàn rủi ro nhưng giúp giảm tỷ lệ mắc bệnh xuống một nửa.
+  - Lưu ý: Ngay cả ở mức lối sống tốt nhất (mức 4), tỷ lệ bệnh vẫn là 11%, chứng tỏ yếu tố cơ địa/gen hoặc bệnh nền (như 2 biểu đồ trên) vẫn đóng vai trò nền tảng.
+  
+ 3. Diễn biến của nhóm Tiền tiểu đường
+  - Dữ liệu: Tỷ lệ Tiền tiểu đường (màu vàng) thực tế không bão hòa hay đi ngang, mà có xu hướng tăng rõ rệt (từ $\approx 0.9\%$ ở mức thấp lên $\approx 3.4\%$ ở mức cao, tức tăng gấp gần 4 lần). Tuy nhiên, trên biểu đồ, sự gia tăng này trông có vẻ "lép vế" do bị áp đảo hoàn toàn bởi tốc độ tăng vọt của nhóm Tiểu đường (màu đỏ).
+  - Kết luận: Các yếu tố rủi ro tác động lên cả hai nhóm, nhưng ở mức độ khác nhau. Với nhóm có bệnh nền nặng, áp lực bệnh lý dường như đẩy bệnh nhân vượt qua giai đoạn trung gian (Tiền tiểu đường) rất nhanh để chuyển thẳng sang Tiểu đường. Do đó, "bể chứa" Tiền tiểu đường không giữ được nhiều bệnh nhân, dẫn đến cảm giác sai lệch về sự bão hòa.
+  - Hành động: Không coi nhẹ nhóm Tiền tiểu đường chỉ vì cột hiển thị thấp. Đối với các đối tượng có điểm rủi ro cao (ví dụ: Mức độ nghiêm trọng $\ge 3$) đang ở trạng thái Tiền tiểu đường, cần coi đây là giai đoạn chuyển tiếp ngắn ngủi và nguy hiểm, đòi hỏi sự can thiệp y tế quyết liệt ngay lập tức để chặn đà chuyển sang bệnh thực sự.
+  
+
+## PHÂN TÍCH ECDF BIẾN BMI
+
+### Phân tích Phân phối Tích lũy (ECDF - Empirical Cumulative Distribution Function)
+
+**Khái niệm:** ECDF là hàm phân phối tích lũy thực nghiệm. Tại một giá trị $x$ bất kỳ (ví dụ: BMI = 25), ECDF cho biết bao nhiêu phần trăm dân số trong mẫu có chỉ số BMI nhỏ hơn hoặc bằng 25.
+
+**Ý nghĩa:** Biểu đồ ECDF giúp so sánh toàn diện phân phối giữa các nhóm bệnh.
+* Nó cho thấy sự khác biệt ở mọi phân vị (percentile) chứ không chỉ ở giá trị trung bình.
+* Nếu đường ECDF của nhóm *Tiểu đường* nằm lệch về phía bên phải so với nhóm *Không bệnh*, điều đó chứng tỏ nhóm bệnh có xu hướng sở hữu chỉ số cao hơn (nặng hơn/nguy hiểm hơn).
+
+**Công thức tính:** $$F_n(x) = \frac{\text{Số quan sát có giá trị } \le x}{n}$$
+*(Trong đó $n$ là tổng số quan sát)*
+
+
+```{r}
+# Vẽ ECDF cho biến BMI
+ggplot(df, aes(x = BMI, color = factor(Diabetes_012))) + 
+  stat_ecdf(geom = "step", linewidth = 1) +
+  labs(title = "Biểu đồ ECDF: Phân phối tích lũy của BMI",
+       y = "Xác suất tích lũy (Cumulative Probability)",
+       x = "Chỉ số BMI",
+       color = "Nhóm bệnh") + # Đặt tên lại cho Legend
+  scale_color_manual(values = c("#66CC99", "#FFCC66", "#FF6666"),
+                     labels = c("0: Không bệnh", "1: Tiền tiểu đường", "2: Tiểu đường")) + 
+  theme_minimal()
+```
+
+
+Quan sát chung: Ba đường cong tách biệt hoàn toàn theo thứ tự: Không bệnh (Xanh) $\rightarrow$ Tiền tiểu đường (Vàng) $\rightarrow$ Tiểu đường (Đỏ). Điều này chứng tỏ BMI là một biến phân loại (discriminator) rất tốt.
+
+ 1. Dịch chuyển phân phối (Distribution Shift)
+ 
+  - Đường màu đỏ (Tiểu đường) nằm lệch hẳn về phía bên phải. Điều này nghĩa là tại cùng một mức xác suất tích lũy, người bị tiểu đường luôn có chỉ số BMI cao hơn đáng kể so với người bình thường.
+  
+  - Vùng rủi ro cao: Khoảng cách giữa các đường rộng nhất ở vùng BMI từ 25 đến 35. Đây là vùng BMI mà sự khác biệt về tình trạng bệnh thể hiện rõ nhất.
+  
+ 2. Ngưỡng an toàn và Ngưỡng nguy hiểm
+
+    - BMI < 20: Ba đường phân phối gần như trùng khít lên nhau, cho thấy ở mức thể trạng gầy, chỉ số BMI không phải là yếu tố giúp phân biệt rõ ràng giữa người bệnh và người khỏe (xác suất là như nhau).
+
+    - BMI > 37.5: Đường màu xanh (Không bệnh) đã tiệm cận mức 100%. Điều này cho thấy trong dữ liệu thực nghiệm, gần như không tồn tại người khỏe mạnh nào có chỉ số BMI vượt quá 37.5. Trong khi đó, đường màu đỏ (Tiểu đường) vẫn tiếp tục kéo dài về phía bên phải. Điều này ngụ ý rằng 37.5 là một "giới hạn cứng": Nếu một người có BMI > 37.5, xác suất để họ thuộc nhóm "Không bệnh" là gần như bằng 0, và khả năng rất cao là họ đã rơi vào nhóm bệnh lý.
+
+
+## PHÂN TÍCH TƯƠNG QUAN ĐA CHIỀU
+
+```{r}
+# Định nghĩa các nhóm biến 
+# 1. Nhóm Nhân khẩu học (Chỉ gồm các yếu tố định danh/cố định)
+group_demogr <- c("Sex", "Age")
+
+# 2. Nhóm Kinh tế xã hội & Tiếp cận Y tế (Socio-economic & Access)
+# Đưa CholCheck vào đây vì nó liên quan đến việc có đi khám bệnh hay không
+group_socio <- c("Education", "Income", "AnyHealthcare", "NoDocbcCost", "CholCheck", "SES_level") 
+
+# 3. Nhóm Tình trạng Sức khỏe & Tự đánh giá (Health Status)
+group_health_status <- c("GenHlth", "MentHlth", "PhysHlth", "DiffWalk")
+
+# 4. Nhóm Y sinh & Tiền sử bệnh (Biomedical & Comorbidities)
+# Các chỉ số đo lường khách quan và bệnh lý nền
+group_biomedical <- c("HighBP", "HighChol", "BMI", "Stroke", "HeartDiseaseorAttack", 
+                      "disease_severity", "total_risk")
+
+# 5. Nhóm Lối sống & Hành vi (Lifestyle Behaviors)
+# Các thói quen có thể thay đổi được
+group_lifestyle <- c("Smoker", "PhysActivity", "Fruits", "Veggies", "HvyAlcoholConsump", 
+                     "healthy_habits")
+
+# 6. Nhóm Biến lai/Tính toán (Derived/Hybrid)
+group_hybrid <- c("metabolic_effort_ratio")
+
+# 7. Biến mục tiêu
+target <- "Diabetes_012"
+```
+
+|Tên biến | Nhóm |
+| :--- | :--- |
+| **BMI** |	Biomedical |	
+| **HighBP** |	Biomedical |	
+| **HighChol** |	Biomedical |	
+| **Stroke** |	Biomedical	|
+| **HeartDiseaseorAttack** |	Biomedical	|
+| **total_risk** | Biomedical	|
+| **disease_severity** |	Biomedical	|
+| **Age** |	Demogr	|
+| **Sex**	| Demogr |
+| **GenHlth** |	Health_Status	|
+| **MentHlth** |	Health_Status	|
+| **PhysHlth** | Health_Status	|
+| **DiffWalk** | Health_Status |
+| **metabolic_effort_ratio** | Hybrid	|
+| **Smoker** |	Lifestyle	|
+| **PhysActivity**	| Lifestyle	|
+| **Fruits** |	Lifestyle	|
+| **Veggies** | Lifestyle	|
+| **HvyAlcoholConsump** |	Lifestyle	|
+| **healthy_habits** |	Lifestyle	|
+| **CholCheck** |	Socio |
+| **AnyHealthcare** |	Socio	|
+| **NoDocbcCost** |	Socio	| 
+| **Education** |	Socio |	
+| **Income** |	Socio	|
+| **SES_level** |	Socio	|
+| **Diabetes_012** |	Target |	
+
+### Phân tích tương quan tuyến tính (Spearman)
+
+```{r}
+# Spearman là lựa chọn tốt nhất vì dữ liệu trộn lẫn giữa Binary, Ordinal và Continuous.
+analyze_group_cor <- function(vars_list, group_name) {
+  
+  # Lọc biến tồn tại trong DF
+  vars_to_plot <- c(target, vars_list)
+  valid_vars <- vars_to_plot[vars_to_plot %in% names(df)]
+  
+  if(length(valid_vars) < 2) {
+    print(paste("Không đủ biến để vẽ cho nhóm:", group_name))
+    return(NULL)
+  }
+  
+  # Chuyển đổi sang Numeric để tính Spearman (Xử lý cả Factor/Binary)
+  data_subset <- df %>% dplyr::select(all_of(valid_vars))
+  data_numeric <- data.matrix(data_subset)
+  
+  # Tính toán ma trận
+  cor_matrix <- cor(data_numeric, method = "spearman", use = "pairwise.complete.obs")
+  
+  # Vẽ biểu đồ
+  col_palette <- colorRampPalette(c("#BB4444", "#EE9988", "#FFFFFF", "#77AADD", "#4477AA"))(200)
+  
+  corrplot(cor_matrix, 
+           method = "color",       
+           type = "lower",         
+           col = col_palette,      
+           addCoef.col = "black",  
+           number.cex = 0.7,       
+           tl.col = "black",       
+           tl.cex = 0.8,           
+           diag = FALSE,           
+           title = paste("Spearman:", group_name),
+           mar = c(0, 0, 2, 0))
+}
+
+# Kiểm tra cho tất cả các nhóm
+analyze_group_cor(group_health_status, "Tình trạng Sức khỏe")
+analyze_group_cor(group_biomedical, "Sinh hóa & Bệnh lý")
+analyze_group_cor(group_lifestyle, "Lối sống & Hành vi")
+analyze_group_cor(group_socio, "Kinh tế & Tiếp cận Y tế")
+analyze_group_cor(group_demogr, "Nhân khẩu học (Tuổi/Giới tính)")
+analyze_group_cor(group_hybrid, "Chỉ số Phối hợp")
+```
+
+
+Kết quả phân tích tương quan cho thấy:
+
+- Mức độ tương quan chung: Ở mức thấp đến trung bình (hệ số cao nhất chỉ đạt 0.34), cho thấy không có một yếu tố đơn lẻ nào là nguyên nhân duy nhất gây bệnh.
+
+- Yếu tố quan trọng nhất: Nhóm biến Sinh hóa & Bệnh lý (Cao huyết áp, Cholesterol cao, BMI) và Sức khỏe tổng quát (GenHlth, Khó khăn vận động) có tác động mạnh nhất đến nguy cơ tiểu đường.
+
+- Yếu tố ít ảnh hưởng: Các biến về lối sống cụ thể (ăn rau quả, hút thuốc) và giới tính có tương quan tuyến tính rất thấp, gần như không đáng kể khi xét riêng lẻ.
+
+  1. Nhóm Sinh hóa & Bệnh lý
+  
+- Đây là nhóm có các chỉ số tương quan mạnh nhất với bệnh tiểu đường trong số các biểu đồ.
+
+- Các yếu tố nguy cơ chính: HighBP (Cao huyết áp) và HighChol (Cholesterol cao) có mối tương quan dương đáng kể với Diabetes_012 (lần lượt là 0.26 và 0.21). Điều này hoàn toàn hợp lý về mặt y khoa, vì đây là các bệnh lý nền thường đi kèm hội chứng chuyển hóa.
+
+Chỉ số tổng hợp: Biến disease_severity và total_risk có tương quan cao nhất với biến mục tiêu (lần lượt là 0.34 và 0.31). Tuy nhiên, cần lưu ý là hai biến này cũng có tương quan rất mạnh với nhau (0.90) và với HighBP/HighChol.
+
+- Lưu ý cho mô hình: Hiện tượng đa cộng tuyến (multicollinearity) rất rõ ràng ở đây. Nếu dùng các biến này cho mô hình hồi quy (như Logistic Regression), nên cân nhắc loại bỏ bớt các biến có tương quan quá cao với nhau để tránh làm nhiễu trọng số của mô hình.
+
+  2. Nhóm Tình trạng Sức khỏe 
+  
+- Cảm nhận sức khỏe chung (GenHlth): Có hệ số tương quan 0.28. Đây là một chỉ báo mạnh, cho thấy những người tự đánh giá sức khỏe kém thường có tỷ lệ mắc tiểu đường cao hơn.
+
+- Khó khăn vận động (DiffWalk): Tương quan 0.21. Điều này liên kết chặt chẽ với các biến chứng của tiểu đường hoặc tình trạng béo phì gây hạn chế vận động.
+
+  3. Nhóm Kinh tế & Tiếp cận Y tế 
+
+- Tác động bảo vệ: Income (Thu nhập) và Education (Giáo dục) có tương quan âm với bệnh tiểu đường (lần lượt là -0.15 và -0.10). Nghĩa là thu nhập và trình độ học vấn càng cao thì nguy cơ mắc bệnh càng thấp.
+
+  4. Nhóm Lối sống & Hành vi 
+  
+- Tương quan yếu hơn dự kiến: Các biến lối sống riêng lẻ như Smoker, Fruits, Veggies có hệ số tương quan khá thấp với Diabetes_012 (đều dưới 0.1).
+
+- Vận động thể chất (PhysActivity): Có tương quan âm (-0.10), xác nhận việc tập thể dục giúp giảm nguy cơ bệnh.
+
+- Biến tổng hợp healthy_habits: Có tương quan âm (-0.09). Mặc dù có tác động tích cực, nhưng trong tập dữ liệu này, lối sống dường như không phải là "tín hiệu mạnh" bằng các chỉ số sinh hóa (Huyết áp, BMI).
+
+  5. Nhóm Nhân khẩu học 
+
+- Tuổi tác (Age): Tương quan dương 0.18. Tuổi càng cao nguy cơ càng lớn, đây là đặc điểm tự nhiên của bệnh tiểu đường loại 2.
+
+- Giới tính (Sex): Tương quan gần như bằng 0 (0.03), cho thấy giới tính không phải là yếu tố phân biệt mạnh trong bộ dữ liệu này.
+
+### Phân tích tương quan phi tuyến 
+
+#### Phương pháp phân tích: Mô hình Cộng tính Tổng quát (GAM)
+
+Để đánh giá mối quan hệ phi tuyến tính giữa các biến độc lập và biến mục tiêu, nghiên cứu sử dụng phương pháp **Generalized Additive Models (GAM)**.
+
+**Cơ chế hoạt động:**
+Khác với hồi quy tuyến tính truyền thống (giả định quan hệ là đường thẳng $y = ax + b$), GAM mô hình hóa dữ liệu bằng tổng của các "hàm làm trơn" (smooth functions). Công thức tổng quát có dạng:
+$$g(E(Y)) = \beta_0 + s_1(x_1) + s_2(x_2) + \dots + s_n(x_n)$$
+Trong đó $s_i(x_i)$ là các hàm phi tuyến (thường là *Penalized Regression Splines*) có khả năng uốn cong linh hoạt để khớp với dữ liệu thực tế mà không bị quá khớp (overfitting).
+
+**Variable (Biến số):** Ký hiệu `s(...)` biểu thị hàm làm trơn (smooth function), cho thấy biến này được mô hình hóa dưới dạng quan hệ phi tuyến tính thay vì đường thẳng cố định.
+
+**Quy trình thực hiện và kiểm định:**
+
+1.  **Xây dựng mô hình:** Thiết lập các hàm làm trơn `s(...)` cho từng biến cần kiểm tra.
+
+2.  **Ước lượng (Estimation):** Sử dụng phương pháp *Penalized Likelihood Maximization* (Cực đại hóa hàm hợp lý có phạt) để tìm ra đường cong tối ưu, cân bằng giữa độ chính xác và độ trơn của đường cong.
+
+3.  **Kiểm định ý nghĩa (Significance Testing):** Bảng kết quả dưới đây kiểm định giả thuyết $H_0: s(x) = 0$ (biến số không có tác động).
+
+    * **EDF (Estimated Degrees of Freedom):** Chỉ số phản ánh độ phức tạp của đường cong quan hệ.
+          * $EDF = 1$: Quan hệ tuyến tính (đường thẳng).
+          * $EDF > 1$: Quan hệ phi tuyến (đường cong). Giá trị càng cao, đường cong càng phức tạp/uốn lượn.
+          
+    * **P-value:** Kiểm định giả thuyết thống kê với giả thuyết $H_0$: "Biến số không có tác động đến kết quả. $P\_value < 0.05$: Bác bỏ $H_0$, xác nhận biến số có ảnh hưởng ý nghĩa thống kê đến mô hình.
+    
+    * **Type:** Phân loại dạng quan hệ dựa trên EDF (ví dụ: Non-Linear cho các mối quan hệ phi tuyến).
+
+
+```{r}
+# Danh sách các biến cần kiểm tra (đặc biệt là các biến có nhiều giá trị)
+vars_to_check <- c("BMI", "GenHlth", "MentHlth", "PhysHlth", "Age", "Education", "Income", "total_risk", "disease_severity", "healthy_habits", "metabolic_effort_ratio")
+
+# Tạo công thức tự động với k phù hợp
+formula_parts <- sapply(vars_to_check, function(v) {
+  unique_vals <- length(unique(df[[v]]))
+  # k phải nhỏ hơn số lượng giá trị duy nhất
+  k_val <- min(10, unique_vals - 1) 
+  
+  if(k_val <= 2) {
+    return(v) # Nếu quá ít giá trị (như 0/1), để dạng tuyến tính bình thường
+  } else {
+    return(paste0("s(", v, ", k = ", k_val, ", bs = 'cr')"))
+  }
+})
+
+gam_formula <- as.formula(paste(target, "~", paste(formula_parts, collapse = " + ")))
+
+# Khớp mô hình 
+model_scan <- bam(gam_formula, data = df, method = "fREML")
+
+# Trích xuất chỉ số EDF và lọc biến phi tuyến
+summary_results <- summary(model_scan)
+edf_table <- data.frame(
+  Variable = rownames(summary_results$s.table),
+  EDF = summary_results$s.table[, "edf"],
+  P_Value = summary_results$s.table[, "p-value"]
+) %>%
+  mutate(Type = ifelse(EDF > 1.2, "Non-Linear", "Linear")) %>%
+  arrange(desc(EDF))
+
+# Hiển thị kết quả
+print(edf_table)
+```
+
+
+
+Nhận xét cho bảng kiểm tra phi tuyến (GAM - EDF)
+
+Tổng quan: Bảng kết quả GAM tiết lộ một bức tranh thú vị về cấu trúc dữ liệu: Đa số các biến quan trọng đều có mối quan hệ phi tuyến (Non-linear) phức tạp với bệnh tiểu đường, ngoại trừ một ngoại lệ duy nhất là sức khỏe thể chất (PhysHlth).
+
+1. Nhóm Siêu phi tuyến (Age & BMI - EDF > 7.5):
+  
+  - Với EDF rất cao (7.87 và 7.64), đây là hai biến có cấu trúc tác động phức tạp nhất.
+    
+  - BMI: Nguy cơ không tăng tuyến tính theo cân nặng. Nó có thể đi ngang ở mức cân nặng bình thường nhưng sẽ tăng vọt (theo dạng mũ hoặc dốc đứng) khi vượt qua ngưỡng béo phì (như đã phân tích ở biểu đồ ECDF: ngưỡng 37.5).
+    
+  - Age: Tác động của tuổi tác thường có tính tích lũy. Nguy cơ có thể thấp và ổn định ở người trẻ, nhưng bùng phát mạnh mẽ khi bước vào nhóm tuổi trung niên và cao niên.
+    
+2. Nhóm Phi tuyến mức độ cao (Disease Severity & MentHlth - EDF ~ 4.2 - 4.9):
+  
+  - Các biến này tác động theo dạng đường cong rõ rệt (có thể là hình chữ S hoặc Parabol).
+  
+  - MentHlth (Sức khỏe tâm thần): Đáng chú ý là sự khác biệt với sức khỏe thể chất. Sức khỏe tâm thần ảnh hưởng đến tiểu đường theo cơ chế gián tiếp và phức tạp (ví dụ: cần vượt qua một ngưỡng stress nhất định mới gây rối loạn chuyển hóa), do đó đường tác động bị uốn cong (EDF = 4.2).
+  
+3. Nhóm Phi tuyến dạng "Bước nhảy" (Education, GenHlth, Income - EDF ~ 2.7 - 3.3):
+  
+  - Vì đây là các biến phân loại/thứ bậc, chỉ số EDF này cho thấy khoảng cách rủi ro giữa các bậc thang là không đồng đều.
+  
+  - Ví dụ: Việc tăng thu nhập từ mức "Nghèo" lên "Trung bình" có thể giảm rủi ro bệnh mạnh hơn nhiều so với việc tăng từ "Trung bình" lên "Giàu".
+  
+4. Ngoại lệ Tuyến tính (PhysHlth - EDF $\approx$ 1.0):
+  
+  - Hiện tượng: Trái ngược với sức khỏe tâm thần, PhysHlth (số ngày sức khỏe thể chất không tốt) có EDF $\approx$ 1.002, tức là mối quan hệ Tuyến tính (Linear).
+  
+  - Ý nghĩa: Điều này ngụ ý một tác động tỷ lệ thuận đều đặn: Cứ thêm một ngày sức khỏe thể chất kém, nguy cơ tiểu đường lại tăng thêm một lượng cố định, không phụ thuộc vào việc đang khỏe hay yếu. Sự suy giảm thể chất tác động trực tiếp và "sòng phẳng" lên rủi ro bệnh lý.
+  
+
+## THỐNG KÊ SUY DIỄN VÀ KIỂM CHỨNG GIẢ THUYẾT
+
+Kruskal-Wallis H Test: Dùng cho các biến Định lượng/Thứ bậc. Dữ liệu y tế thường không phân phối chuẩn và có nhiều giá trị ngoại lai. Phương pháp này so sánh trung vị (median) dựa trên xếp hạng nên cho kết quả tin cậy hơn so với so sánh trung bình của ANOVA.
+
+Chi-Square Test: Dùng cho các biến Định danh/Nhị phân. Phương pháp tiêu chuẩn để kiểm định mối quan hệ phụ thuộc giữa các nhóm phân loại với cỡ mẫu lớn.
+
+### Kruskal-Wallis
+
+#### Phương pháp kiểm định: Kruskal-Wallis H Test
+
+Để so sánh sự khác biệt của các biến số (như BMI, Tuổi, Chỉ số sức khỏe...) giữa các nhóm đối tượng (Không bị tiểu đường, Tiền tiểu đường, Bị tiểu đường), nghiên cứu sử dụng kiểm định **Kruskal-Wallis**.
+
+Đây là phương pháp kiểm định **phi tham số (non-parametric)**, được xem là phiên bản mở rộng của kiểm định Mann-Whitney U cho 3 nhóm trở lên. Phương pháp này được lựa chọn thay thế cho One-way ANOVA khi dữ liệu không thỏa mãn giả định về phân phối chuẩn (normality assumption) - một đặc điểm thường gặp trong dữ liệu y tế và hành vi.
+
+##### 1. Thiết lập giả thuyết
+Kiểm định so sánh sự phân bố (cụ thể là trung vị - median) của biến phụ thuộc giữa $k$ nhóm độc lập.
+
+* **Giả thuyết không ($H_0$):** Trung vị của các nhóm là bằng nhau.
+    $$H_0: \eta_1 = \eta_2 = \dots = \eta_k$$
+    *(Ý nghĩa: Không có sự khác biệt về biến đang xét giữa người khỏe mạnh, người tiền tiểu đường và người bệnh).*
+
+* **Đối thuyết ($H_1$):** Có ít nhất một cặp nhóm có trung vị khác nhau.
+    $$H_1: \exists i, j \text{ sao cho } \eta_i \neq \eta_j$$
+    *(Ý nghĩa: Có sự khác biệt đáng kể về biến đang xét giữa ít nhất hai trong số các nhóm).*
+
+##### 2. Cơ chế hoạt động
+Quy trình tính toán thống kê $H$ của Kruskal-Wallis dựa trên **thứ hạng (ranks)** thay vì giá trị thô:
+
+1.  **Gộp và Xếp hạng:** Gộp dữ liệu của tất cả các nhóm lại, sau đó xếp hạng từ thấp đến cao (1 đến $N$). Nếu có các giá trị bằng nhau (ties), chúng được gán thứ hạng trung bình.
+2.  **Tính tổng hạng:** Tính tổng thứ hạng ($R_i$) cho riêng từng nhóm.
+3.  **Tính thống kê H:**
+    Công thức tính toán:
+    $$H = \left( \frac{12}{N(N+1)} \sum_{i=1}^{k} \frac{R_i^2}{n_i} \right) - 3(N+1)$$
+    *Trong đó: $N$ là tổng số mẫu, $n_i$ là số mẫu trong nhóm $i$.*
+4.  **So sánh:** Giá trị $H$ được so sánh với phân phối Chi-bình phương ($\chi^2$) với $k-1$ bậc tự do để tính **p-value**.
+
+##### 3. Chỉ số đo lường kích thước ảnh hưởng (Effect Size)
+Vì giá trị p-value chỉ cho biết "có khác biệt" hay không (dễ bị ảnh hưởng bởi cỡ mẫu lớn), nghiên cứu sử dụng thêm chỉ số **Epsilon-squared ($\epsilon^2$)** để đo độ lớn của sự khác biệt:
+$$\epsilon^2 = \frac{H - k + 1}{N - 1}$$
+* **$\epsilon^2 < 0.01$:** Ảnh hưởng không đáng kể.
+* **$0.01 \le \epsilon^2 < 0.06$:** Ảnh hưởng nhỏ.
+* **$0.06 \le \epsilon^2 < 0.14$:** Ảnh hưởng trung bình.
+* **$\epsilon^2 \ge 0.14$:** Ảnh hưởng lớn.
+
+
+```{r}
+# Danh sách biến Số và Thứ bậc cần kiểm định
+numeric_ordinal_vars <- c("BMI", "Age", "GenHlth", "MentHlth", "PhysHlth", 
+                          "Education", "Income", "total_risk", "disease_severity",
+                          "healthy_habits", "metabolic_effort_ratio")
+
+# Vòng lặp kiểm định
+for (var in numeric_ordinal_vars) {
+  if (var %in% names(df)) {
+  
+    # Tạo công thức: Biến ~ Diabetes_012
+    f <- as.formula(paste(var, "~ Diabetes_012"))
+    
+    # Chạy Kruskal-Wallis
+    kw_res <- kruskal_test(data = df, formula = f)
+    
+    # Tính kích thước ảnh hưởng
+    # Epsilon-squared là chỉ số chuẩn cho K-W
+    # < 0.01: Rất nhỏ | 0.01 - 0.06: Nhỏ | 0.06 - 0.14: Trung bình | > 0.14: Lớn
+    eff_res <- kruskal_effsize(data = df, formula = f)
+    
+    # In kết quả
+    cat(paste0("\n==================================================\n"))
+    cat(paste0(">>> KIỂM ĐỊNH KRUSKAL-WALLIS BIẾN: ", var, " <<<\n"))
+    
+    # In P-value (Format lại nếu quá nhỏ)
+    p_val_str <- ifelse(kw_res$p < 0.001, "< 0.001", round(kw_res$p, 4))
+    cat(paste0("P-value: ", p_val_str, " (Thống kê: ", round(kw_res$statistic, 2), ")\n"))
+    
+    # Đánh giá độ mạnh
+    eff_val <- eff_res$effsize
+    strength <- ""
+    if (eff_val < 0.01) strength <- "(Rất nhỏ - Không đáng kể)"
+    else if (eff_val < 0.06) strength <- "(Nhỏ)"
+    else if (eff_val < 0.14) strength <- "(Trung bình)"
+    else strength <- "(Lớn - Rất quan trọng)"
+    
+    cat(paste0("Effect Size (Epsilon-squared): ", round(eff_val, 4), " ", strength, "\n"))
+    
+    # Kiểm định hậu nghiệm Dunn's Test
+    # Chỉ chạy nếu K-W có ý nghĩa thống kê (P < 0.05) và Effect Size đủ lớn (> 0.005)
+    # Để tránh in ra quá nhiều rác nếu biến không quan trọng
+    if (kw_res$p < 0.05 & eff_val > 0.005) {
+      cat("\n--- Phân tích cặp đôi (Dunn's Test - Bonferroni Adjusted) ---\n")
+      
+      dunn_res <- df %>% 
+        dunn_test(f, p.adjust.method = "bonferroni") %>%
+        dplyr::select(group1, group2, p.adj, p.adj.signif)
+      
+      print(dunn_res)
+      cat("(Dấu **** nghĩa là sự khác biệt cực kỳ lớn giữa 2 nhóm)\n")
+    }
+  }
+}
+```
+
+
+Nhận xét tổng quan
+
+  - Ý nghĩa thống kê (Statistical Significance): Tất cả các biến đều có P-value < 0.001.
+  
+    - Kết luận: Chúng ta có đủ bằng chứng thống kê để bác bỏ giả thuyết không ($H_0$). Điều này khẳng định rằng sự phân bố của tất cả các biến này là KHÁC NHAU giữa các nhóm biến mục tiêu.
+    
+  - Kích thước mẫu lớn: Do giá trị thống kê (Test Statistic) rất lớn (lên tới hàng nghìn), P-value mặc định sẽ rất nhỏ. Vì vậy, ta cần tập trung vào Effect Size (Epsilon-squared) để đánh giá mức độ quan trọng thực sự.
+
+Phân nhóm mức độ ảnh hưởng (Dựa trên Effect Size)
+
+Dựa vào chỉ số Epsilon-squared, ta có thể chia các biến thành 3 nhóm tác động:
+
+Nhóm 1: Tác động Trung bình - Các yếu tố phân loại chính
+  
+Đây là các biến có khả năng phân tách các nhóm bệnh rõ ràng nhất:
+  
+  - disease_severity ($\epsilon^2 = 0.1178$): Cao nhất. Biến này phản ánh mức độ nghiêm trọng của bệnh lý nền, là chỉ báo mạnh nhất để phân biệt người khỏe và người bệnh.
+    
+  - total_risk ($\epsilon^2 = 0.0949$): Rất cao. Tổng hợp các yếu tố nguy cơ là một thước đo hiệu quả.
+    
+  - GenHlth ($\epsilon^2 = 0.0796$): Cảm nhận sức khỏe chung. Điều này cho thấy tự đánh giá của bệnh nhân rất sát với tình trạng bệnh thực tế.
+    
+Nhóm 2: Tác động Nhỏ - Các yếu tố nguy cơ điển hình
+  
+Các biến này có sự khác biệt giữa các nhóm, nhưng độ chồng lấn (overlap) dữ liệu giữa người bệnh và người khỏe vẫn còn:
+  
+  - BMI ($\epsilon^2 = 0.0518$): Mức độ ảnh hưởng ở mức "tiệm cận trung bình". Béo phì là yếu tố nguy cơ lớn, nhưng không phải ai béo cũng bị tiểu đường (và ngược lại), nên mức độ phân loại thấp hơn nhóm 1.
+    
+  - Age ($\epsilon^2 = 0.0337$): Tuổi tác là yếu tố nguy cơ không thể tránh khỏi, nhưng tác động ít hơn so với tình trạng bệnh lý cụ thể.
+    
+  - metabolic_effort_ratio, Income, PhysHlth: Có tác động nhưng không quá mạnh mẽ ($0.02 - 0.03$).
+    
+Nhóm 3: Tác động Rất nhỏ - Ít có giá trị phân loại
+  
+Mặc dù P-value có ý nghĩa (do mẫu lớn), nhưng sự khác biệt thực tế giữa các nhóm là không đáng kể:
+  
+  - Education ($\epsilon^2 = 0.0106$): Trình độ học vấn có liên quan nhưng rất yếu.
+    
+  - healthy_habits ($\epsilon^2 = 0.0089$): Lối sống/Thói quen lành mạnh dường như không có sự khác biệt lớn giữa các nhóm trong tập dữ liệu này.
+    
+  - MentHlth ($\epsilon^2 = 0.0005$): Sức khỏe tinh thần gần như không có giá trị phân loại bệnh tiểu đường trong bối cảnh này.
+
+
+```{r}
+# Hàm vẽ Boxplot so sánh 3 nhóm
+plot_kruskal_boxplot <- function(data, y_var, title_name) {
+  
+  # So sánh các cặp nhóm
+  my_comparisons <- list(c("0", "1"), c("1", "2"), c("0", "2"))
+  
+  ggboxplot(data, x = "Diabetes_012", y = y_var,
+            color = "Diabetes_012", palette = c("#00AFBB", "#E7B800", "#FC4E07"),
+            shape = ".") + 
+    stat_compare_means(method = "kruskal.test", label.y.npc = "top") + # Hiện P-value tổng
+    # stat_compare_means(comparisons = my_comparisons) + 
+    labs(title = paste("Phân phối của", title_name, "theo nhóm bệnh"),
+         x = "Nhóm bệnh (0: Không, 1: Tiền, 2: Tiểu đường)",
+         y = title_name) +
+    theme_minimal()
+}
+
+# Thực hiện vẽ cho các biến
+plot_kruskal_boxplot(df, "BMI", "Chỉ số BMI")
+plot_kruskal_boxplot(df, "GenHlth", "Sức khỏe chung (Scale 1-5)")
+plot_kruskal_boxplot(df, "MentHlth", "Sức khỏe Tâm thần (Số ngày kém/tháng)")
+plot_kruskal_boxplot(df, "PhysHlth", "Sức khỏe Thể chất (Số ngày kém/tháng)")
+plot_kruskal_boxplot(df, "Age", "Độ tuổi (Nhóm 1-13)")
+plot_kruskal_boxplot(df, "total_risk", "Tổng hợp Rủi ro Bệnh nền")
+plot_kruskal_boxplot(df, "disease_severity", "Mức độ Nghiêm trọng Bệnh lý")
+plot_kruskal_boxplot(df, "healthy_habits", "Điểm lối sống lành mạnh")
+plot_kruskal_boxplot(df, "metabolic_effort_ratio", "Tỷ lệ nỗ lực chuyển hóa")
+```
+
+
+
+1. Nhóm biến có sự phân hóa "Bậc thang" rõ rệt
+
+Đặc điểm: Có sự thay đổi tịnh tiến rất rõ ràng: Nhóm 0 (Không bệnh) thấp nhất, Nhóm 1 (Tiền tiểu đường) ở giữa, và Nhóm 2 (Tiểu đường) cao nhất hoặc phân phối lệch hẳn về phía cao.
+
+  - Sức khỏe chung (GenHlth):
+  
+    - Quan sát: Đường trung vị (vạch đậm giữa hộp) nhảy nấc thang rất đều: Nhóm 0 ở mức 2 (Tốt), Nhóm 1 lên mức 3 (Bình thường), và Nhóm 2 có xu hướng lệch về mức 3-4 (Kém).
+    
+    - Nhận xét: Đây là biến có sự tách biệt về mặt thị giác tốt nhất, phản ánh chính xác cảm nhận chủ quan về sức khỏe giảm sút dần theo giai đoạn bệnh.
+    
+  - Sức khỏe Thể chất (PhysHlth):
+  
+    - Quan sát: Hộp biểu đồ của nhóm 0 rất thấp và dẹp (gần như bằng 0). Sang nhóm 1, hộp bắt đầu cao lên. Đến nhóm 2, hộp kéo dài hẳn lên phía trên.
+    
+    - Nhận xét: Số ngày sức khỏe kém tăng vọt ở người bị tiểu đường. Độ dài của hộp ở nhóm 2 rất lớn cho thấy sự biến động mạnh (có người bị nhẹ, có người bị rất nặng), khác hẳn sự ổn định của nhóm 0.
+    
+  - Mức độ Nghiêm trọng Bệnh lý:
+  
+    - Quan sát: Nhóm 0 có phân phối thấp nhất (trung vị khoảng mức 1). Nhóm 1 tăng lên mức 2. Sang Nhóm 2, mặc dù trung vị vẫn quanh mức 2-2.5, nhưng đáy hộp (Q1) đã được nâng lên cao hơn hẳn so với Nhóm 1.
+    
+    - Nhận xét: Có sự dịch chuyển rõ ràng về mức độ nghiêm trọng. Người mắc tiểu đường (Nhóm 2) gần như chắc chắn phải đối mặt với mức độ bệnh lý nền cao hơn (đáy hộp cao), trong khi nhóm Tiền tiểu đường vẫn còn một bộ phận có mức độ nhẹ (đáy hộp thấp).
+    
+  - Tỷ lệ nỗ lực chuyển hóa:
+  
+    - Quan sát: Biểu đồ cho thấy một sự "xuống bậc" tịnh tiến từ trái sang phải ($0 > 1 > 2$). Đường trung vị (median) của nhóm 0 cao nhất (khoảng 0.08), giảm xuống ở nhóm 1 (khoảng 0.07) và thấp nhất ở nhóm 2 (khoảng 0.06).
+    
+    - Nhận xét: Đây là một biến số phản ánh sự suy giảm hiệu suất chuyển hóa theo từng giai đoạn của bệnh. Khác với các biến tăng dần, biến này cho thấy "nỗ lực" hoặc hiệu quả chuyển hóa tự nhiên của cơ thể mất đi dần dần khi chuyển từ trạng thái khỏe mạnh sang tiền tiểu đường và cuối cùng là bệnh lý thực thụ.
+    
+2. Nhóm biến có sự "Bão hòa" sớm 
+
+Đặc điểm: Có sự khác biệt lớn giữa người Khỏe mạnh (0) và người Có nguy cơ (1 & 2). Tuy nhiên, Tiền tiểu đường (1) và Tiểu đường (2) có chỉ số gần như ngang bằng nhau.
+
+  - Chỉ số BMI:
+  
+    - Quan sát: Hộp của nhóm 0 nằm thấp hơn hẳn. Nhưng hộp của Nhóm 1 và Nhóm 2 nằm ở độ cao gần như ngang bằng nhau, đường trung vị xấp xỉ nhau (quanh mức 30).
+    
+    - Nhận xét: Cân nặng là yếu tố nguy cơ dẫn đến bệnh hơn là kết quả của sự tiến triển bệnh. Người tiền tiểu đường đã có mức cân nặng thừa/béo phì tương đương người bệnh thực sự.
+    
+  - Độ tuổi (Age):
+  
+    - Quan sát: Nhóm 0 có độ tuổi thấp hơn. Nhóm 1 và Nhóm 2 đều tập trung ở độ tuổi cao (trung vị khoảng mức 9-10 trên thang đo 13 mức).
+    
+     - Nhận xét: Tuổi tác là yếu tố sàng lọc tốt để tách nhóm khỏe mạnh ra, nhưng không giúp phân biệt rõ giai đoạn chuyển tiếp từ tiền bệnh sang bệnh.
+     
+  - Tổng hợp Rủi ro Bệnh nền:
+  
+    - Quan sát: Tương tự như BMI, biểu đồ cho thấy một bước nhảy vọt từ Nhóm 0 lên Nhóm 1 (trung vị từ 1 lên 2), nhưng giữa Nhóm 1 và Nhóm 2 thì hai chiếc hộp gần như y hệt nhau về vị trí và độ rộng.
+    
+    - Nhận xét: Điều này rất quan trọng về mặt lâm sàng. Nó cho thấy người bị Tiền tiểu đường đã mang trong mình gánh nặng rủi ro bệnh nền (huyết áp, cholesterol, tim mạch...) ngang ngửa với người đã mắc bệnh. Việc can thiệp điều trị cần thực hiện ngay ở giai đoạn 1 chứ không đợi đến giai đoạn 2.
+    
+  - Điểm lối sống lành mạnh:
+
+    - Quan sát: Có sự khác biệt rõ giữa nhóm 0 và hai nhóm còn lại. Nhóm 0 (Không bệnh) có hộp biểu đồ cao hơn (Q3 chạm mức 4), cho thấy một bộ phận lớn người khỏe mạnh có lối sống rất tốt. Tuy nhiên, sang Nhóm 1 và Nhóm 2, hai chiếc hộp gần như trùng khít hoàn toàn (trung vị bằng 3 và Q3 cũng chỉ dừng ở mức 3).
+
+    - Nhận xét: Lối sống lành mạnh có xu hướng "xuống dốc" ngay từ giai đoạn tiền tiểu đường và không có sự khác biệt đáng kể khi đã chuyển sang giai đoạn bệnh. Điều này củng cố giả thuyết rằng thói quen sinh hoạt kém là tác nhân dẫn đến bệnh (nguy cơ) hơn là hệ quả phát sinh sau khi có bệnh. Việc cải thiện lối sống cần được chú trọng đặc biệt ở nhóm 1 để ngăn chặn tiến triển sang nhóm 2.
+    
+3. Nhóm biến "Phẳng" (Khó quan sát sự khác biệt)
+
+Đặc điểm: Ý nghĩa thống kê cao do cỡ mẫu lớn, nhưng ý nghĩa thực tiễn (visual difference) thấp.
+
+  - Sức khỏe Tâm thần (MentHlth):
+  
+    - Quan sát: Cả 3 biểu đồ Boxplot đều bị "ép dẹp" xuống đáy (giá trị 0). Đường trung vị của cả 3 nhóm đều nằm chồng lên trục hoành. Các điểm đen (outliers) xuất hiện dày đặc ở cả 3 nhóm.
+    
+    - Nhận xét: Dù P-value rất nhỏ (có ý nghĩa thống kê), nhưng nhìn vào biểu đồ, phân phối của 3 nhóm rất giống nhau (đa số mọi người đều ít gặp vấn đề tâm thần thường xuyên). Biến này khó dùng để phân loại bệnh nhân trên lâm sàng nếu chỉ nhìn vào trung vị.
+
+
+### Chi-square & Cramer's V
+
+#### Phương pháp kiểm định: Chi-square Test & Cramer's V
+
+Để phân tích mối quan hệ giữa các biến định danh (Categorical Variables) - ví dụ như *Giới tính* (Nam/Nữ) hoặc *Hút thuốc* (Có/Không) với biến mục tiêu *Tiểu đường* (0/1/2), nghiên cứu sử dụng kiểm định **Chi- bình phương (Chi-square Test of Independence)** kết hợp với chỉ số **Cramer's V**.
+
+##### 1. Kiểm định Chi-square ($\chi^2$)
+Đây là kiểm định thống kê dùng để xác định xem có mối liên hệ đáng kể nào giữa hai biến phân loại hay không.
+
+* **Thiết lập giả thuyết:**
+    * **Giả thuyết không ($H_0$):** Hai biến số là **độc lập**.
+        *(Ý nghĩa: Việc biết thông tin về biến này (ví dụ: Hút thuốc) không giúp dự đoán biến kia (Tiểu đường). Sự phân phối ngẫu nhiên).*
+    * **Đối thuyết ($H_1$):** Hai biến số là **phụ thuộc** (có mối liên hệ).
+        *(Ý nghĩa: Có sự khác biệt về tỷ lệ mắc bệnh giữa các nhóm khác nhau).*
+
+* **Cơ chế thực hiện:**
+    Kiểm định so sánh **Tần suất quan sát thực tế (Observed - $O$)** với **Tần suất kỳ vọng (Expected - $E$)** nếu giả sử hai biến hoàn toàn độc lập.
+    $$\chi^2 = \sum \frac{(O_i - E_i)^2}{E_i}$$
+    * Nếu $P\text{-value} < 0.05$: Bác bỏ $H_0$, kết luận hai biến có mối quan hệ với nhau.
+
+##### 2. Chỉ số Cramer's V (Effect Size)
+Vì kiểm định Chi-square rất nhạy với kích thước mẫu lớn (mẫu càng lớn thì P-value càng dễ nhỏ, ngay cả khi mối quan hệ rất yếu), chúng ta cần chỉ số **Cramer's V** để đo lường **độ mạnh** của mối quan hệ đó.
+
+* **Công thức:**
+    $$V = \sqrt{\frac{\chi^2}{n(k - 1)}}$$
+    *(Trong đó: $n$ là tổng kích thước mẫu, $k$ là số lượng nhóm nhỏ nhất giữa dòng và cột).*
+
+* **Thang đo đánh giá (Interpretation):**
+    Giá trị $V$ chạy từ 0 đến 1:
+    * **$V < 0.1$:** Mối quan hệ **rất yếu** hoặc không đáng kể.
+    * **$0.1 \le V < 0.3$:** Mối quan hệ **trung bình**.
+    * **$0.3 \le V < 0.5$:** Mối quan hệ **mạnh**.
+    * **$V \ge 0.5$:** Mối quan hệ **rất mạnh**.
+
+```{r}
+# CHI-SQUARE TEST OF INDEPENDENCE
+# (Cho biến Nhị phân & Định danh)
+df <- df %>%
+    mutate(Diabetes_Label = factor(Diabetes_012, 
+                               levels = c(0, 1, 2), 
+                               labels = c("No Diabetes", "Pre-Diabetes", "Diabetes"))
+    )
+
+categorical_vars_list <- c("HighBP", "HighChol", "CholCheck", "Smoker", "Stroke", 
+                           "HeartDiseaseorAttack", "PhysActivity", "Fruits", "Veggies", 
+                           "HvyAlcoholConsump", "AnyHealthcare", "NoDocbcCost", 
+                           "DiffWalk", "Sex", "SES_level")
+
+for (var in categorical_vars_list) {
+  if (var %in% names(df)) {
+    
+    # Tạo bảng chéo (Contingency Table)
+    tbl <- table(df[[var]], df$Diabetes_Label)
+    
+    # Chạy kiểm định Chi-square
+    chisq_res <- suppressWarnings(chisq.test(tbl))
+    
+    # Tính độ mạnh mối quan hệ (Cramer's V)
+    n <- sum(tbl)
+    min_dim <- min(nrow(tbl), ncol(tbl))
+    cramers_v <- sqrt(chisq_res$statistic / (n * (min_dim - 1)))
+    
+    # In kết quả
+    cat(paste0("\n==================================================\n"))
+    cat(paste0(">>> KIỂM ĐỊNH CHI-SQUARE CHO BIẾN: ", var, " <<<\n"))
+    print(chisq_res)
+    
+    cat(paste0("\nĐộ mạnh mối quan hệ (Cramer's V): ", round(cramers_v, 4), " "))
+    
+    # Diễn giải nhanh độ mạnh
+    strength <- ""
+    if (cramers_v < 0.1) strength <- "(Yếu)"
+    else if (cramers_v < 0.3) strength <- "(Trung bình)"
+    else strength <- "(Mạnh)"
+    cat(strength, "\n")
+    
+    # Phân tích phần dư giúp biết nhóm nào đóng góp nhiều nhất vào sự khác biệt
+    cat("\n--- Phân tích Phần dư Chuẩn hóa (Residuals) ---\n")
+    cat("(Giá trị > 2: Cao hơn kỳ vọng | < -2: Thấp hơn kỳ vọng)\n")
+    print(round(chisq_res$stdres, 2))
+  }
+}
+```
+
+
+Nhận xét Tổng quan (General Overview) 
+
+  - Ý nghĩa thống kê (P-value): Tất cả các biến số đều có p-value < 2.2e-16. Điều này có nghĩa là mối liên hệ giữa các biến này và bệnh tiểu đường là có ý nghĩa thống kê thực sự (không phải ngẫu nhiên). Tuy nhiên, do kích thước mẫu quá lớn, p-value luôn có xu hướng rất nhỏ.
+  
+  - Kích thước ảnh hưởng (Cramer's V): Chúng ta cần dựa vào chỉ số này để xếp hạng độ quan trọng. Kết quả cho thấy các biến có tác động từ Rất Yếu đến Trung Bình (dao động từ 0.02 đến 0.26). Không có biến đơn lẻ nào có tác động "Mạnh" (>0.3) hoặc "Rất mạnh" (>0.5), điều này khẳng định bệnh tiểu đường là hệ quả của nhiều yếu tố cộng hưởng.
+
+Phân nhóm các yếu tố tác động
+Dựa vào độ lớn của Cramer's V, ta có thể chia các biến thành 3 nhóm:
+
+  - Nhóm 1: Các yếu tố nguy cơ hàng đầu (Cramer's V > 0.20)
+  Đây là các biến có mối liên hệ chặt chẽ nhất với bệnh tiểu đường trong bộ dữ liệu này.
+    1. HighBP (Cao huyết áp) - $V = 0.2627$ (Cao nhất):
+      - Đây là yếu tố dự báo mạnh nhất.
+      - Phân tích phần dư: Nhóm có HighBP (1) có phần dư dương rất lớn (121.38) ở cột Diabetes. Điều này nghĩa là người bị cao huyết áp có tỷ lệ mắc tiểu đường cao vượt trội so với kỳ vọng.
+    2. DiffWalk (Khó khăn đi lại) - $V = 0.2109$:
+      - Khả năng vận động kém liên quan mật thiết đến tiểu đường.
+      - Phân tích phần dư: Tương tự HighBP, phần dư dương lớn (98.19) cho thấy người khó đi lại có nguy cơ tiểu đường rất cao.
+    3. HighChol (Cholesterol cao) - $V = 0.2088$:
+      - Rối loạn mỡ máu là người bạn đồng hành thường gặp của tiểu đường.
+      
+  - Nhóm 2: Các bệnh nền và Lối sống quan trọng (0.10 < Cramer's V < 0.20)
+  Các biến này có tác động ở mức trung bình.
+    4. HeartDiseaseorAttack (Bệnh tim mạch) - $V = 0.1704$:
+      - Có mối tương quan dương mạnh mẽ (Phần dư: 80.16). Bệnh tiểu đường và bệnh tim mạch thường xuyên đi đôi với nhau (biến chứng song hành).
+    5. PhysActivity (Hoạt động thể chất) - $V = 0.1039$:
+      - Tác động bảo vệ: Nhìn vào phần dư, nhóm CÓ tập thể dục (1) có phần dư âm (-48.25) ở cột Diabetes. Nghĩa là tập thể dục giúp giảm đáng kể nguy cơ mắc bệnh. Ngược lại, lười vận động (0) làm tăng nguy cơ.
+    6. Stroke (Đột quỵ) - $V = 0.1002$:
+      - Tương tự bệnh tim, người từng bị đột quỵ có tỷ lệ tiểu đường cao hơn kỳ vọng (Phần dư: 47.35).
+      
+  - Nhóm 3: Các yếu tố xã hội và hành vi khác (Cramer's V < 0.10)
+  Các biến này có ý nghĩa thống kê nhưng lực tác động yếu hơn, hoặc mối quan hệ phức tạp hơn.
+    7. SES_level (Kinh tế xã hội) - $V = 0.0956$:
+      - Phân hóa rõ rệt:
+        - Low SES (Thu nhập thấp): Nguy cơ cao (Phần dư dương: 52.81).
+        - High SES (Thu nhập cao): Yếu tố bảo vệ (Phần dư âm: -51.94).
+      - Kết luận: Nghèo đói có liên hệ với tỷ lệ tiểu đường cao hơn.
+      
+    8. HvyAlcoholConsump (Uống rượu bia nhiều) - $V = 0.0671$:
+      - Nghịch lý: Phần dư của nhóm uống nhiều rượu (1) ở cột Diabetes lại là âm (-31.36).
+      - Lý giải: Điều này không có nghĩa uống rượu tốt cho bệnh. Có thể do những người đã bị bệnh tiểu đường rồi thì bác sĩ cấm uống rượu (nên họ rơi vào nhóm 0), hoặc nhóm uống rượu nhiều thường trẻ tuổi hơn.
+      
+    9. Các biến còn lại (Smoker, Veggies, Fruits, Sex, AnyHealthcare):
+      - Cramer's V rất thấp (< 0.05). Việc ăn ít rau, hút thuốc hay giới tính nam/nữ có ảnh hưởng nhưng không mạnh mẽ bằng các chỉ số y sinh (Huyết áp, BMI, Cholesterol).
+
+
+#### Heatmap Phần dư Chuẩn hóa (Standardized Residuals)
+
+Trong kiểm định Chi-bình phương ($\chi^2$), con số p-value chỉ cho ta biết "hai biến có liên quan hay không", nhưng không chỉ rõ "liên quan như thế nào" ở từng nhóm nhỏ. Để trực quan hóa điều này, chúng ta sử dụng **Heatmap Phần dư**.
+
+##### 1. Cơ chế tính toán (Phần dư là gì?)
+Phần dư chuẩn hóa (Pearson Standardized Residual) đo lường độ chênh lệch giữa dữ liệu thực tế quan sát được và dữ liệu kỳ vọng theo lý thuyết (nếu giả sử hai biến không liên quan gì đến nhau).
+
+Công thức tính cho mỗi ô (cell) trong bảng:
+$$r = \frac{O - E}{\sqrt{E}}$$
+*Trong đó:*
+* **$O$ (Observed):** Tần suất quan sát thực tế (Số lượng đếm được trong dữ liệu).
+* **$E$ (Expected):** Tần suất kỳ vọng (Số lượng lý thuyết nếu hai biến độc lập).
+
+Biểu đồ Heatmap sẽ mã hóa giá trị $r$ này thành màu sắc:
+* **Màu nóng (Đỏ/Cam):** Giá trị $r$ dương cao.
+* **Màu lạnh (Xanh dương):** Giá trị $r$ âm thấp.
+* **Màu trung tính (Trắng/Nhạt):** Giá trị $r$ gần bằng 0.
+
+##### 2. Ý nghĩa của giá trị Residual
+Giá trị phần dư cho biết sự đóng góp của từng ô dữ liệu vào mối quan hệ tổng thể:
+
+* **Giá trị Dương ($r > 2$):** **Nhiều hơn kỳ vọng**.
+    * *Ý nghĩa:* Có một sự "hút nhau" hoặc tương quan dương giữa hai nhóm này. Ví dụ: Nhóm *Tiểu đường* gặp *Cao huyết áp* nhiều hơn hẳn so với mức ngẫu nhiên.
+* **Giá trị Âm ($r < -2$):** **Ít hơn kỳ vọng**.
+    * *Ý nghĩa:* Có sự "đẩy nhau" hoặc tương quan âm. Ví dụ: Nhóm *Không tiểu đường* rất hiếm khi gặp *Biến chứng*, thấp hơn mức ngẫu nhiên.
+* **Giá trị gần 0 ($-2 < r < 2$):** **Ngẫu nhiên**.
+    * *Ý nghĩa:* Số lượng quan sát được tương đương với kỳ vọng, không có mối liên hệ đặc biệt nào ở ô này.
+
+**Tóm lại:** Nhìn vào Heatmap, những ô có màu đậm nhất (Đỏ hoặc Xanh) chính là những nơi thể hiện mối quan hệ mạnh mẽ nhất, giúp ta xác định đặc điểm nổi bật của từng nhóm bệnh.
+
+```{r}
+# Hàm vẽ Heatmap cho phần dư (Residuals)
+plot_chisq_heatmap <- function(data, var_name, target_name = "Diabetes_Label") {
+  
+  # Tạo bảng chéo và tính Chi-square
+  tbl <- table(data[[var_name]], data[[target_name]])
+  chisq <- suppressWarnings(chisq.test(tbl))
+  
+  # Chuyển đổi ma trận phần dư thành Dataframe để vẽ bằng ggplot
+  # stdres: Standardized Residuals
+  resid_data <- as.data.frame(as.table(chisq$stdres))
+  names(resid_data) <- c("Category", "Diabetes_Status", "Residual")
+  
+  # Tính Cramer's V để đưa vào tiêu đề
+  n <- sum(tbl)
+  min_dim <- min(nrow(tbl), ncol(tbl))
+  cramer <- sqrt(chisq$statistic / (n * (min_dim - 1)))
+  
+  # Vẽ biểu đồ Heatmap
+  p <- ggplot(resid_data, aes(x = Diabetes_Status, y = Category, fill = Residual)) +
+    # Vẽ các ô màu
+    geom_tile(color = "white", size = 0.5) +
+    
+    # Hiển thị con số phần dư lên ô (để tiện tra cứu)
+    geom_text(aes(label = round(Residual, 1)), color = "black", size = 3.5, fontface = "bold") +
+    
+    # Tô màu phân cực (Diverging Color)
+    # Xanh (Thấp hơn kỳ vọng) -> Trắng -> Đỏ (Cao hơn kỳ vọng)
+    scale_fill_gradient2(low = "#4477AA", mid = "white", high = "#CC3311", 
+                         midpoint = 0, limit = c(min(resid_data$Residual), max(resid_data$Residual)),
+                         name = "Std. Residual") +
+    
+    # Trang trí
+    labs(title = paste("Mối liên hệ:", var_name, "vs Tiểu đường"),
+         subtitle = paste0("Cramer's V: ", round(cramer, 3), 
+                           " | Đỏ: Nguy cơ cao hơn kỳ vọng | Xanh: Thấp hơn"),
+         x = "Trạng thái bệnh",
+         y = var_name) +
+    theme_minimal() +
+    theme(panel.grid = element_blank(),
+          axis.text.x = element_text(face = "bold"),
+          plot.title = element_text(face = "bold"))
+  
+  return(p)
+}
+
+# Danh sách biến cần kiểm định
+categorical_vars_list <- c("HighBP", "HighChol", "Smoker", "Stroke", 
+                           "HeartDiseaseorAttack", "PhysActivity", "GenHlth",
+                           "DiffWalk", "Sex", "total_risk", "disease_severity",
+                           "healthy_habits")
+
+# Chạy vòng lặp và Hiển thị biểu đồ
+for (var in categorical_vars_list) {
+  if (var %in% names(df)) {
+    print(plot_chisq_heatmap(df, var))
+  }
+}
+```
+
+Những điểm nổi bật từ các biểu đồ Heatmap phần dư:
+
+  - Sự phân cực "Xanh - Đỏ" rõ rệt: Biểu đồ chia thành hai cực đối lập: Màu Đỏ đậm (Nguy cơ cao) tập trung ở nhóm Tiểu đường có bệnh nền; Màu Xanh đậm (Bảo vệ/An toàn) tập trung ở nhóm Không tiểu đường có lối sống tốt.
+
+  - Yếu tố "Sinh tử" (Critical Drivers): Cao huyết áp (HighBP) và Mức độ nghiêm trọng bệnh lý (disease_severity) là hai chỉ báo mạnh nhất dự báo bệnh tiểu đường. Giá trị phần dư của chúng (trên 100) cao áp đảo so với tất cả các biến còn lại.
+
+  - "Điểm bùng phát" (Tipping Point): Nguy cơ mắc bệnh không tăng đều mà có bước nhảy vọt. Người có từ 2 yếu tố nguy cơ trở lên (total_risk $\ge$ 2) có tỷ lệ mắc bệnh cao đột biến so với nhóm chỉ có 0 hoặc 1 nguy cơ.
+
+  - Hiệu ứng "Lá chắn" (Protective Factors): Vận động thể chất (PhysActivity) và Thói quen lành mạnh mức cao nhất (Mức 4) đóng vai trò bảo vệ quan trọng, thể hiện qua các ô màu xanh đậm ở cột Tiểu đường (giảm nguy cơ mắc bệnh thực tế so với kỳ vọng).
+
+  - Kết luận chung: Các chỉ số về Bệnh lý nền (Huyết áp, Cholesterol, Đa bệnh lý) có sức nặng dự báo lớn hơn nhiều so với các yếu tố Hành vi/Lối sống đơn lẻ.
+
+## PHÂN TÍCH RỦI RO
+
+### Kiểm tra Đa cộng tuyến (Multicollinearity Check)
+
+Bước phân tích này nhằm đảm bảo tính ổn định và độ tin cậy của mô hình hồi quy bằng cách phát hiện hiện tượng **Đa cộng tuyến**.
+
+**1. Mục đích:**
+Đa cộng tuyến xảy ra khi các biến độc lập (đầu vào) có mối tương quan quá mạnh với nhau (ví dụ: `PhysHlth` và `MentHlth` cùng tăng giảm y hệt nhau). Điều này khiến mô hình khó xác định chính xác tác động riêng biệt của từng biến, dẫn đến trọng số (coefficients) bị sai lệch hoặc dao động mạnh.
+
+**2. Chỉ số VIF (Variance Inflation Factor):**
+Hệ số Phóng đại Phương sai (VIF) là thước đo tiêu chuẩn để định lượng mức độ đa cộng tuyến.
+* **Cơ chế:** VIF đo lường mức độ phương sai của hệ số hồi quy bị "thổi phồng" do tương quan với các biến khác.
+
+**3. Ngưỡng đánh giá (Thresholds):**
+* **VIF < 5:** **An toàn (Safe).** Các biến độc lập tương đối tốt, ít trùng lặp thông tin.
+* **5 ≤ VIF < 10:** **Cảnh báo.** Có sự tương quan đáng kể, cần cân nhắc.
+* **VIF ≥ 10:** **Nguy hiểm.** Đa cộng tuyến nghiêm trọng, bắt buộc phải loại bỏ bớt biến.
+
+**Nhận xét kết quả:** Dựa trên bảng số liệu dưới đây, tất cả các biến (như `BMI`, `GenHlth`, `PhysHlth`...) đều có **VIF < 3**, nằm trong vùng "An toàn". Điều này xác nhận bộ dữ liệu đã sạch và sẵn sàng cho việc huấn luyện mô hình.
+
+
+```{r}
+# Kiểm tra đa cộng tuyến 
+df_check_vif <- df %>%
+  mutate(Y = as.numeric(Diabetes_012)) %>%  
+  dplyr::select(-Diabetes_012, -total_risk, -disease_severity, -healthy_habits, -metabolic_effort_ratio, -SES_level)                       
+# Chạy mô hình với tất cả biến còn lại
+model_vif_all <- lm(Y ~ ., data = df_check_vif)
+
+# Tính VIF
+vif_values <- vif(model_vif_all)
+
+if (is.matrix(vif_values)) {
+  # TRƯỜNG HỢP: Có biến phân loại (Kết quả là Matrix có cột GVIF)
+  # Lấy cột cuối cùng: GVIF^(1/(2*Df))
+  val <- vif_values[, ncol(vif_values)]
+  
+  # Tạo bảng: Vì giá trị này tương đương căn bậc 2 của VIF, 
+  # ta bình phương lên để so sánh chuẩn với ngưỡng 5 hoặc 10
+  df_vif_result <- data.frame(
+    Bien = rownames(vif_values),
+    VIF_Equivalent = val^2 
+  )
+} else {
+  # TRƯỜNG HỢP: Chỉ có biến số (Kết quả là Vector)
+  df_vif_result <- data.frame(
+    Bien = names(vif_values),
+    VIF_Equivalent = vif_values
+  )
+}
+
+# Thêm cột Kết luận
+df_vif_result <- df_vif_result %>%
+  mutate(
+    Ket_Luan = case_when(
+      VIF_Equivalent < 5 ~ "An toàn (Không đa cộng tuyến)",
+      VIF_Equivalent >= 5 & VIF_Equivalent < 10 ~ "Cảnh báo (Đa cộng tuyến vừa)",
+      VIF_Equivalent >= 10 ~ "Nguy hiểm (Đa cộng tuyến nặng)"
+    )
+  ) %>%
+  arrange(desc(VIF_Equivalent)) # Sắp xếp từ cao xuống thấp để dễ nhìn lỗi
+
+# Hiển thị kết quả
+print(df_vif_result)
+```
+
+
+### Kiểm tra Tuyến tính (Box-Tidwell Test)
+
+Trong hồi quy Logistic và Multinomial Logistic, một giả định quan trọng thường bị bỏ qua là: **Mối quan hệ giữa biến liên tục (như BMI) và logit (log-odds) của biến mục tiêu phải là tuyến tính.**
+
+Để kiểm tra giả định này, chúng ta sử dụng phương pháp **Box-Tidwell**.
+
+#### 1. Cơ chế thực hiện 
+Thuật toán kiểm định dựa trên việc thêm một **biến tương tác logarit** vào mô hình gốc và kiểm tra ý nghĩa thống kê của nó.
+Quy trình trong đoạn code trên thực hiện như sau:
+1.  **Tạo biến chuyển đổi:** Với mỗi biến liên tục $X$ (ví dụ: `BMI`), tạo thêm một biến mới bằng công thức: 
+    $$X_{new} = X \times \ln(X)$$
+    *(Lưu ý: Code đã cộng thêm hằng số nhỏ `0.001` để tránh lỗi toán học nếu $X=0$).*
+2.  **Chạy mô hình mở rộng:** Huấn luyện lại mô hình hồi quy bao gồm cả biến gốc ($X$) và biến chuyển đổi ($X_{new}$).
+3.  **Kiểm định hệ số:** Kiểm tra giá trị **p-value** của biến $X_{new}$.
+
+#### 2. Cách đọc kết quả (Interpretation)
+* **Giả thuyết không ($H_0$):** Mối quan hệ là tuyến tính (Hệ số của $X \ln X$ bằng 0).
+* **Đối thuyết ($H_1$):** Mối quan hệ là phi tuyến tính (Hệ số của $X \ln X$ khác 0).
+
+**Quy tắc quyết định:**
+* Nếu **p-value > 0.05**: Chấp nhận $H_0$. Giả định tuyến tính được thỏa mãn. Có thể giữ nguyên biến số.
+* Nếu **p-value < 0.05**: Bác bỏ $H_0$. **Giả định tuyến tính bị vi phạm.**
+    * *Ý nghĩa:* Mối quan hệ thực tế có thể là đường cong (bậc 2, bậc 3...) hoặc gấp khúc, việc dùng đường thẳng để mô hình hóa sẽ gây sai số lớn.
+    * *Giải pháp:* Cần biến đổi dữ liệu (ví dụ: dùng $BMI^2$, căn bậc hai) hoặc chia biến liên tục thành các nhóm (binning) để xử lý.
+
+```{r}
+# Xác định biến liên tục cần kiểm tra
+vars_to_check <- c("BMI") 
+df <- df %>%
+  dplyr::select(-Diabetes_Label)
+         
+# Tạo dữ liệu cho Box-Tidwell
+# Tạo biến tương tác: X * log(X)
+df_bt <- df %>%
+  dplyr::select(Diabetes_012, all_of(vars_to_check), everything()) %>% 
+  mutate(across(all_of(vars_to_check), 
+                ~ . * log(. + 0.001), # Cộng 0.001 để tránh lỗi log(0)
+                .names = "log_{.col}")) # Tự động đặt tên là log_BMI
+
+# Chạy mô hình (Bao gồm biến gốc + biến tương tác log_)
+# Dùng "Diabetes_012 ~ ." để chạy với tất cả các biến trong df_bt
+model_bt <- multinom(Diabetes_012 ~ ., data = df_bt, MaxNWts = 5000, trace = FALSE)
+
+# Tính toán P-value (Z-test)
+sum_model <- summary(model_bt)
+z_stats <- sum_model$coefficients / sum_model$standard.errors
+p_values <- (1 - pnorm(abs(z_stats), 0, 1)) * 2
+
+# Trích xuất kết quả kiểm định
+# Tìm các cột có tên chứa chữ "log_"
+log_cols_indices <- grep("log_", colnames(p_values))
+
+if (length(log_cols_indices) > 0) {
+  # Lấy cột tương ứng, dùng drop=FALSE để giữ định dạng cột dọc
+  result_table <- p_values[, log_cols_indices, drop = FALSE]
+  
+  print("--- KẾT QUẢ KIỂM TRA TUYẾN TÍNH (BOX-TIDWELL) ---")
+  print(result_table)
+  
+  # Tự động kết luận
+  print("--- KẾT LUẬN ---")
+  if (any(result_table < 0.05)) {
+    print("CẢNH BÁO: Có p-value < 0.05. Giả định tuyến tính bị VI PHẠM.")
+    print("Giải pháp: Nên bình phương biến BMI (BMI^2) hoặc chia nhóm BMI.")
+  } else {
+    print("TỐT: Tất cả p-value > 0.05. Giả định tuyến tính được THỎA MÃN.")
+  }
+} else {
+  print("Lỗi: Không tìm thấy biến log_ nào trong mô hình.")
+}
+```
+
+```{r}
+# Chia BMI thành 4 nhóm chuẩn quốc tế: Gầy, Bình thường, Thừa cân, Béo phì
+# Cách này giải quyết triệt để vấn đề phi tuyến tính mà không cần toán cao cấp
+df$BMI_Group <- cut(df$BMI, 
+                    breaks = c(-Inf, 18.5, 24.9, 29.9, Inf),
+                    labels = c("Underweight", "Normal", "Overweight", "Obese"))
+```
+
+
+Kết quả kiểm định Box-Tidwell cho thấy mối quan hệ giữa biến liên tục (BMI) và biến mục tiêu không tuân theo giả định tuyến tính, do đó việc tiếp tục sử dụng mô hình Multinomial Logistic Regression trên dữ liệu gốc là không phù hợp. Để khắc phục vấn đề này và đồng thời tận dụng tính chất thứ bậc tự nhiên của biến mục tiêu (từ Không bệnh đến Tiểu đường), chuyển sang áp dụng mô hình Ordered Logistic Regression (Hồi quy Thứ bậc). Cách tiếp cận này kết hợp với việc phân nhóm các biến liên tục (như sử dụng  BMI_Group thay cho BMI) sẽ giúp đảm bảo tính vững của mô hình.
+
+### Kiểm định Brant: Đánh giá Giả định Tỷ lệ Đồng biến (Parallel Lines Assumption)
+
+Trước khi tin tưởng kết quả của mô hình **Ordered Logistic Regression (`polr`)**, chúng ta bắt buộc phải kiểm tra xem mô hình có thỏa mãn giả định quan trọng nhất hay không: **Giả định Tỷ lệ Đồng biến (Proportional Odds Assumption)**.
+
+#### 1. Mục đích của quy trình
+Mô hình hồi quy thứ bậc giả định rằng tác động của các biến độc lập (ví dụ: BMI, Huyết áp) là **giống nhau** (đồng biến) giữa các bước chuyển đổi trạng thái bệnh:
+* Từ *Không bị* $\to$ *Tiền/Bị Tiểu đường*.
+* Từ *Không/Tiền Tiểu đường* $\to$ *Bị Tiểu đường*.
+
+**Kiểm định Brant** sẽ kiểm tra xem các đường hồi quy này có thực sự "song song" với nhau hay không.
+
+#### 2. Giải thích các tham số kết quả
+Kết quả hàm `brant()` sẽ trả về một bảng gồm các chỉ số sau:
+
+* **Omnibus:** Kết quả kiểm định tổng thể cho toàn bộ mô hình.
+* **Tên biến (ví dụ: HighBP, BMI...):** Kết quả kiểm định riêng lẻ cho từng biến số.
+* **X2 (Chi-Squared):** Giá trị thống kê Chi-bình phương đo lường độ lệch giữa mô hình giả định (song song) và mô hình thực tế. Giá trị càng lớn $\to$ độ lệch càng cao.
+* **df (Degrees of Freedom):** Bậc tự do.
+* **probability (p-value):** Xác suất ý nghĩa thống kê.
+
+#### 3. Quy tắc quyết định (Cách đọc)
+* **Giả thuyết không ($H_0$):** Giả định tỷ lệ đồng biến được thỏa mãn (Các đường hồi quy song song).
+* **Đối thuyết ($H_1$):** Giả định bị vi phạm.
+
+**Kết luận:**
+* Nếu **p-value > 0.05**: **TỐT**. Chấp nhận $H_0$. Mô hình Ordered Logistic là phù hợp và đáng tin cậy.
+* Nếu **p-value < 0.05**: **CẢNH BÁO**. Bác bỏ $H_0$. Giả định bị vi phạm.
+    * *Hệ quả:* Việc dùng một hệ số chung cho các biến là không chính xác.
+
+```{r}
+# Chuẩn bị dữ liệu
+df_final <- df %>% 
+  dplyr::select(Diabetes_012, HighBP, HighChol, CholCheck, BMI_Group, Smoker, 
+        Stroke, HeartDiseaseorAttack, PhysActivity, 
+        Fruits, Veggies, HvyAlcoholConsump, AnyHealthcare,
+        NoDocbcCost, GenHlth, MentHlth, PhysHlth, DiffWalk,
+        Sex, Age, Education, Income)
+
+df_final$Diabetes_012 <- factor(df_final$Diabetes_012, levels = c("0", "1", "2"), ordered = TRUE)
+
+# Chuyển nhóm tham chiếu sang Normal
+df_final$BMI_Group <- relevel(factor(df_final$BMI_Group), ref = "Normal")
+
+# Chạy mô hình Ordered Logistic (dùng hàm polr)
+# Lưu ý: Dùng BMI_Group (đã chia nhóm) thay vì BMI số để tránh lỗi phi tuyến tính cũ
+model_olr_all <- polr(Diabetes_012 ~ ., data = df_final, Hess = TRUE)
+
+# Xem kết quả tóm tắt
+summary(model_olr_all)
+
+# Kiểm tra giả định Brant cho mô hình fullL
+brant(model_olr_all)
+```
+
+
+1. Kết luận chung (Omnibus Test)
+
+Kết quả: Chỉ số kiểm định tổng thể (Omnibus) có $\chi^2 = 284.81$ với p-value = 0 ($p < 0.05$).
+  
+Ý nghĩa: Có đủ bằng chứng thống kê để bác bỏ giả thuyết $H_0$. Điều này khẳng định rằng Giả định Tỷ lệ Đồng biến (Parallel Regression Assumption) bị VI PHẠM trên toàn bộ mô hình.
+  
+Hệ quả: Các hệ số hồi quy không duy trì sự đồng nhất giữa các ngưỡng cắt (cut-points). Tác động của các biến độc lập lên xác suất chuyển từ "Không bệnh $\to$ Tiền tiểu đường" không giống với tác động khi chuyển từ "Tiền tiểu đường $\to$ Tiểu đường".
+  
+2. Phân tích chi tiết từng biến
+
+Dựa trên bảng kiểm định chi tiết, mô hình có sự phân hóa rõ rệt giữa các nhóm biến:
+
+Nhóm biến thỏa mãn giả định ($p > 0.05$)
+
+Đây là những biến mà tác động của chúng là ổn định qua các giai đoạn bệnh lý:
+
+  - Nhóm chỉ số BMI: Các nhóm BMI_GroupUnderweight ($p = 0.85$), BMI_GroupOverweight ($p = 0.26$) và BMI_GroupObese ($p = 0.50$) đều có p-value rất cao. Điều này cho thấy rủi ro do cân nặng gây ra có xu hướng tác động đều lên cả hai bước chuyển của bệnh.
+  
+  - Nhóm lối sống và kiểm soát: Smoker (0.38), PhysActivity (0.21), Fruits (0.37), Veggies (0.87), và CholCheck (0.11) đều vượt qua kiểm định.
+  
+  - Sức khỏe thể chất: Đáng chú ý là biến PhysHlth ($p = 0.37$) thỏa mãn giả định, cho thấy số ngày sức khỏe thể chất kém có tác động ổn định lên việc tăng bậc bệnh lý.
+  
+Nhóm biến vi phạm giả định ($p < 0.05$)
+
+Tác động của các biến này lên bệnh lý là không đồng nhất:
+
+  - Yếu tố y sinh và nhân khẩu học: HighBP ($p = 0$), HighChol ($p = 0$), GenHlth ($p = 0$), Age ($p = 0$), và Sex ($p = 0$) vi phạm nghiêm trọng giả định.
+  
+  - Lý giải: Ví dụ, cao huyết áp (HighBP) có thể là một cú hích cực mạnh để một người từ Tiền tiểu đường chuyển hẳn sang Tiểu đường (giai đoạn 2), nhưng ở giai đoạn từ khỏe mạnh sang Tiền tiểu đường, mức độ ảnh hưởng của nó có thể nhẹ hơn hoặc mang tính chất khác.
+  
+3. Đánh giá và hướng giải quyết
+
+Kết quả kiểm định cho thấy giả định song song bị vi phạm. Điều này thường gặp ở các mẫu dữ liệu lớn, nơi các sai lệch dù nhỏ cũng trở nên có ý nghĩa thống kê. Để đảm bảo tính chặt chẽ khoa học, mô hình Ordered Logistic Regression vẫn được áp dụng tuy nhiên cần lưu ý rằng do cỡ mẫu lớn, giả định song song không được đảm bảo ở một số biến, nhưng mô hình vẫn là công cụ phù hợp để diễn giải xu hướng thứ bậc của bệnh lý.
+
+### Phân tích Rủi ro và Kiểm định Mô hình
+
+#### 1. Phương pháp Ước lượng (Methodology)
+Để phân tích các yếu tố rủi ro ảnh hưởng đến mức độ nghiêm trọng của bệnh (biến phụ thuộc có tính thứ bậc), nghiên cứu sử dụng mô hình **Hồi quy Logistic Thứ bậc (Ordered Logistic Regression)**.
+* **Cơ sở tính toán:** Hệ số hồi quy ($\beta$) từ mô hình được chuyển đổi thành **Tỷ số chênh (Odds Ratio - OR = $e^\beta$)**.
+* **Ý nghĩa:** Giá trị OR cho biết sự thay đổi trong khả năng rơi vào nhóm mức độ bệnh nặng hơn khi biến độc lập tăng lên một đơn vị, với giả định rằng mối quan hệ này là nhất quán qua các mức độ bệnh. Cụ thể:
+    * **$OR > 1$ (Yếu tố nguy cơ):** Tác động thuận chiều. Khi biến độc lập tăng, khả năng rơi vào mức độ bệnh nặng **tăng lên**. (Ví dụ: $OR=2.0$ nghĩa là nguy cơ tăng gấp đôi).
+    * **$OR < 1$ (Yếu tố bảo vệ):** Tác động nghịch chiều. Khi biến độc lập tăng, khả năng rơi vào mức độ bệnh nặng **giảm đi**. (Ví dụ: $OR=0.5$ nghĩa là nguy cơ giảm đi một nửa, hay giảm 50%).
+    * **Mức độ tác động:** Khi biến độc lập tăng thêm **1 đơn vị**, Odds rơi vào nhóm cao hơn sẽ được **nhân** với giá trị OR tương ứng.
+
+#### 2. Kiểm tra Giả định (Assumption Checking)
+Để đảm bảo tính hợp lệ của OR, mô hình cần thỏa mãn **Giả định Đường song song (Proportional Odds Assumption)** - tức là tác động của biến độc lập là như nhau ở mọi điểm cắt của biến phụ thuộc.
+* **Phương pháp kiểm định:** Sử dụng **Brant Test**.
+* **Kết quả kiểm định:** Kết quả cho thấy giả định bị vi phạm ở một số biến số ($p < 0.05$).
+
+#### 3. Đánh giá Độ tin cậy & Biện luận (Reliability & Justification)
+Mặc dù giả định song song không được thỏa mãn hoàn toàn, mô hình vẫn được lựa chọn và kết quả được xem là có giá trị tham khảo dựa trên các lập luận sau:
+
+* **Vấn đề Cỡ mẫu lớn (Large Sample Size):** Với bộ dữ liệu lớn, kiểm định Brant trở nên rất nhạy (over-sensitive). Ngay cả những sai lệch rất nhỏ và không có ý nghĩa thực tiễn (practical significance) cũng có thể dẫn đến kết quả có ý nghĩa thống kê (statistical significance), báo hiệu vi phạm giả định.
+* **Tính hữu dụng:** Ordered Logistic Regression vẫn là công cụ mạnh mẽ nhất để nắm bắt **xu hướng thứ bậc (ordinal trend)** của dữ liệu. Việc sử dụng các mô hình thay thế (như Multinomial Logistic) sẽ làm mất đi thông tin về thứ tự mức độ bệnh.
+* **Kết luận:** Các giá trị OR ước lượng từ mô hình phản ánh đúng chiều hướng tác động chung của các yếu tố rủi ro. Tuy nhiên, việc diễn giải cần thận trọng và ghi chú rõ giới hạn về giả định song song.
+
+```{r}
+# Lấy hệ số (Coefficients) 
+coefs <- coef(model_olr_all)
+or_values <- exp(coefs)
+
+# Tính khoảng tin cậy (CI)
+ci_all <- exp(confint.default(model_olr_all))
+
+# Chỉ lấy những dòng có tên trùng với biến độc lập
+ci_values <- ci_all[names(or_values), ]
+
+# Tính P-value
+ctable_all <- coef(summary(model_olr_all))
+p_values_all <- pnorm(abs(ctable_all[, "t value"]), lower.tail = FALSE) * 2
+
+# Chỉ lấy những dòng tương ứng với biến độc lập
+p_values <- p_values_all[names(or_values)]
+
+# Gộp thành bảng kết quả
+result_table <- data.frame(
+  Variable = names(or_values),
+  OR = round(or_values, 3),
+  CI_Lower = round(ci_values[,1], 3),
+  CI_Upper = round(ci_values[,2], 3),
+  P_Value = format.pval(p_values, digits = 3, eps = 0.001)
+)
+
+# Hiển thị
+print(result_table)
+```
+
+
+1. Ý nghĩa chung của chỉ số Odds Ratio (OR) trong mô hình
+
+$OR > 1$: Yếu tố nguy cơ. Giá trị càng lớn hơn 1, tác động làm tăng rủi ro bệnh càng mạnh.
+
+$OR < 1$: Yếu tố bảo vệ. Giá trị càng nhỏ hơn 1, tác động ngăn chặn bệnh càng hiệu quả.
+
+$OR \approx 1$: Yếu tố tác động yếu hoặc không đáng kể. Dù có ý nghĩa thống kê ($p < 0.05$), nhưng sự thay đổi của biến này hầu như không làm thay đổi xác suất mắc bệnh trên thực tế lâm sàng.
+
+2. Nhóm yếu tố nguy cơ mạnh ($OR > 1.5$)
+
+Đây là những biến số có tác động mang tính quyết định đến khả năng tiến triển của bệnh:
+
+  - Kiểm tra Cholesterol (CholCheck) ($OR = 3.991$): Có mức rủi ro cao nhất trong mô hình. Tuy nhiên, cần lưu ý đây thường là nhân quả ngược: người có nguy cơ cao hoặc đã có triệu chứng thường đi kiểm tra sức khỏe thường xuyên hơn.
+  
+  - Chỉ số khối cơ thể (BMI): Thể hiện rõ mối quan hệ liều-lượng so với nhóm bình thường (Normal). Underweight ($OR = 0.627$) cho thấy người thiếu cân có nguy cơ thấp hơn 37.3% so với người bình thường. Rủi ro tăng lên rõ rệt khi Overweight ($OR = 1.699$) và đạt đỉnh ở nhóm Obese ($OR = 3.221$ - gấp hơn 3 lần so với người bình thường).
+  
+  - Bệnh lý nền: Cao huyết áp (HighBP, $OR = 1.966$) và Cholesterol cao (HighChol, $OR = 1.739$) là hai "hung thủ" chính thúc đẩy bệnh tiến triển mạnh hơn.
+  
+  - Sức khỏe chung (GenHlth) ($OR = 1.636$): Cảm nhận chủ quan của bệnh nhân về sức khỏe kém là một chỉ báo tin cậy cho tình trạng bệnh thực tế.
+  
+3. Nhóm yếu tố có tác động thấp ($OR \approx 1$)
+
+Các biến này đạt ý nghĩa thống kê nhờ cỡ mẫu lớn, nhưng mức độ ảnh hưởng thực tế khá khiêm tốn:
+
+  - Biến liên tục về sức khỏe: MentHlth ($OR = 0.997$) và PhysHlth ($OR = 0.994$) có $OR$ sát mức 1. Điều này cho thấy việc tăng/giảm thêm một ngày sức khỏe kém trong tháng hầu như không làm thay đổi rủi ro mắc tiểu đường.
+  
+  - Yếu tố xã hội: Trình độ học vấn (Education, $OR = 0.983$) và Thu nhập (Income, $OR = 0.948$) tuy là yếu tố bảo vệ nhưng tác động rất nhẹ.
+  
+  - Lối sống: Hoạt động thể chất (PhysActivity, $OR = 0.965$) và Hút thuốc (Smoker, $OR = 0.965$) có mức tác động rất gần 1, cho thấy chúng không phải là yếu tố tiên lượng mạnh nhất trong mô hình đa biến này.
+  
+4. Các trường hợp đặc biệt và biến không có ý nghĩa
+
+ - Nghịch lý Rượu bia (HvyAlcoholConsump) ($OR = 0.487$): $OR < 1$ rất mạnh cho thấy tác động bảo vệ, nhưng đây có khả năng cao là hiện tượng "Sick Quitter" (người bệnh nặng chủ động bỏ rượu), không nên hiểu là uống rượu giúp ngăn tiểu đường.
+ 
+ - Đặc điểm nhân khẩu học: Giới tính (Sex, $OR = 1.234$) và Tuổi (Age, $OR = 1.126$) tăng nhẹ rủi ro theo từng đơn vị thay đổi.
+ 
+ - Biến không có ý nghĩa ($p > 0.05$): Fruits ($OR = 0.978$) và Veggies ($OR = 0.987$) có $OR \approx 1$ và không đạt ý nghĩa thống kê, cho thấy chế độ ăn uống (theo cách đo lường này) không dự báo được tình trạng bệnh trong mô hình hiện tại.
+
+## PHÂN TẦNG VÀ PHÂN TÍCH NHÓM
+
+### Phân tích Giao thoa Đa chiều 
+
+```{r}
+# Age x Sex x HighBP
+# Tạo các biến factor với nhãn rõ ràng để biểu đồ tự động hiển thị đẹp
+df <- df %>%
+    mutate(Diabetes_Label = factor(Diabetes_012, 
+                               levels = c(0, 1, 2), 
+                               labels = c("No Diabetes", "Pre-Diabetes", "Diabetes"))
+    )
+df_cohort <- df %>%
+  mutate(
+    # Gán nhãn Giới tính
+    Sex_Label = factor(Sex, levels = c(0, 1), labels = c("Nữ giới", "Nam giới")),
+    # Gán nhãn Huyết áp (Biến phân tầng quan trọng)
+    HighBP_Label = factor(HighBP, levels = c(0, 1), labels = c("Huyết áp: Bình thường", "Huyết áp: Cao")),
+  )
+# Tính toán tỷ lệ % phân bố bệnh trong từng nhóm con (Age + Sex + HighBP)
+cross_tab_3d <- df_cohort %>%
+  # Nhóm theo 4 biến
+  group_by(Age, Sex_Label, HighBP_Label, Diabetes_Label) %>%
+  summarise(Count = n(), .groups = 'drop') %>%
+  # Tính phần trăm trong từng nhóm con
+  group_by(Age, Sex_Label, HighBP_Label) %>%
+  mutate(
+    Total_In_Group = sum(Count),
+    Percentage = (Count / Total_In_Group) * 100
+  )
+# Xem thử bảng số liệu
+print(head(cross_tab_3d, 10))
+
+# Vẽ biểu đồ cột chồng phân mảnh
+# Màu sắc: Xanh (Khỏe) -> Vàng (Tiền tiểu đường) -> Đỏ (Tiểu đường)
+colors_health <- c("No Diabetes" = "#44AA99", "Pre-Diabetes" = "#E7B800", "Diabetes" = "#CC0000")
+ggplot(cross_tab_3d, aes(x = factor(Age), y = Percentage, fill = Diabetes_Label)) +
+  # Vẽ cột chồng
+  geom_col(position = "fill", width = 0.8) + 
+  # Cột (Columns) = Giới tính | Dòng (Rows) = Tình trạng Huyết áp
+  # Cách này giúp so sánh trực diện: Cùng 1 độ tuổi, người có Huyết áp cao bệnh nặng hơn thế nào?
+  facet_grid(HighBP_Label ~ Sex_Label,
+             labeller = label_wrap_gen(width = 13)) +
+  # Trang trí trục và nhãn
+  scale_y_continuous(labels = scales::percent_format()) + # Chuyển trục Y sang %
+  scale_fill_manual(values = colors_health) +
+  labs(
+    title = "Tác động của Huyết áp Cao & Tuổi tác lên Tỷ lệ mắc bệnh",
+    x = "Nhóm tuổi (Tăng dần)",
+    y = "Tỷ lệ phân bố (%)",
+    fill = "Trạng thái bệnh"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "bottom",
+    panel.border = element_rect(color = "grey", fill = NA), # Viền khung
+    strip.text = element_text(size = 11, face = "bold", color = "black"), # Chữ tiêu đề khung to rõ
+    strip.background = element_rect(fill = "#f0f0f0", color = NA) # Nền tiêu đề khung
+  )
+```
+
+
+1. Huyết áp là biến phân tầng có tác động mạnh nhất: Trong phân tích giao thoa này, trạng thái Huyết áp đóng vai trò là yếu tố phân loại chính, tạo ra sự khác biệt rõ rệt nhất về cấu trúc phân bố bệnh:
+
+  - Tại tầng "Huyết áp bình thường": Tỷ lệ mắc tiểu đường (màu đỏ) duy trì ở mức thấp và ổn định qua các nhóm tuổi. Sự biến thiên do tuổi tác ở tầng này là có nhưng không đột biến.
+  
+  - Tại tầng "Huyết áp cao": Cấu trúc phân bố thay đổi hoàn toàn. Tỷ lệ bệnh nhân Tiểu đường và Tiền tiểu đường chiếm tỷ trọng lớn ngay từ các nhóm tuổi trẻ và trung niên.
+  
+  - Nhận định: Huyết áp cao không chỉ là một yếu tố nguy cơ độc lập, mà nó còn là yếu tố khuếch đại nguy cơ mắc bệnh lên gấp nhiều lần so với nhóm đối chứng.
+  
+2. Sự cộng hưởng giữa Tuổi tác và Huyết áp: Khi xét theo chiều dọc (biến thiên theo nhóm tuổi), ta thấy có sự tương tác phi tuyến tính:
+
+  - Độ dốc của sự gia tăng tỷ lệ bệnh theo tuổi ở nhóm Huyết áp cao lớn hơn rất nhiều so với nhóm Huyết áp bình thường.
+  
+  - Điều này chỉ ra rằng: Khi tuổi tác tăng lên, người có huyết áp cao sẽ đối mặt với tốc độ chuyển biến bệnh nhanh hơn và trầm trọng hơn so với người có huyết áp ổn định.
+  
+3. Tác động của Giới tính trong các nhóm rủi ro: Phân tích so sánh đối chiếu giữa hai cột (Nam vs Nữ) cho thấy:
+
+  - Trong điều kiện Huyết áp bình thường: Tốc độ gia tăng tỷ lệ bệnh do lão hóa ở cả hai giới đều diễn ra rất chậm và đồng điệu, không có sự phân hóa về nhịp độ.
+
+  - Trong điều kiện Huyết áp cao: Xuất hiện sự khác biệt lớn về mô hình tăng trưởng. Trong khi Nữ giới có đà tăng tuyến tính, thì Nam giới lại bộc lộ đà tăng bùng nổ với độ dốc dựng đứng hơn hẳn ngay từ sau tuổi trung niên (nhóm 4-5).
+
+  - Nhận định: Giới tính Nam đóng vai trò như một "bộ khuếch đại", làm gia tốc quá trình chuyển từ tiền bệnh sang bệnh lý nhanh và quyết liệt hơn so với Nữ giới trước cùng một áp lực bệnh nền.
+  
+
+```{r}
+# BMI_Group + HighChol + Sex
+# Chuẩn bị dữ liệu và Gán nhãn (Labeling)
+df_cohort <- df %>%
+  mutate(
+    Diabetes_Label = factor(Diabetes_012, levels = c("0", "1", "2"), 
+                            labels = c("No Diabetes", "Pre-Diabetes", "Diabetes")),
+    
+    # Gán nhãn Giới tính
+    Sex_Label = factor(Sex, levels = c(0, 1), labels = c("Nữ giới", "Nam giới")),
+    
+    # Gán nhãn Cholesterol 
+    HighChol_Label = factor(HighChol, levels = c(0, 1), 
+                            labels = c("Cholesterol: Bình thường", "Cholesterol: Cao")),
+    
+    # Đảm bảo BMI Group có thứ tự đúng
+    BMI_Group = factor(BMI_Group, levels = c("Underweight", "Normal", "Overweight", "Obese"), ordered = TRUE)
+  ) %>%
+  # Loại bỏ các giá trị NA để biểu đồ sạch
+  filter(!is.na(BMI_Group), !is.na(HighChol_Label), !is.na(Sex_Label))
+
+# Tính toán bảng chéo đa chiều (Cross-tab)
+cross_tab_bmi_chol <- df_cohort %>%
+  # Nhóm theo: BMI (trục X) + Sex (Cột) + HighChol (Dòng) + Target
+  group_by(BMI_Group, Sex_Label, HighChol_Label, Diabetes_Label) %>%
+  summarise(Count = n(), .groups = 'drop') %>%
+  # Tính % trong từng nhóm con
+  group_by(BMI_Group, Sex_Label, HighChol_Label) %>%
+  mutate(
+    Total_In_Group = sum(Count),
+    Percentage = Count / Total_In_Group
+  )
+
+# Vẽ biểu đồ
+colors_health <- c("No Diabetes" = "#44AA99", "Pre-Diabetes" = "#E7B800", "Diabetes" = "#CC0000")
+
+ggplot(cross_tab_bmi_chol, aes(x = BMI_Group, y = Percentage, fill = Diabetes_Label)) +
+  geom_col(position = "fill", width = 0.7) + 
+  
+  # Dòng = Tình trạng Cholesterol | Cột = Giới tính
+  facet_grid(HighChol_Label ~ Sex_Label,
+             labeller = label_wrap_gen(width = 13)) +
+  
+  # Trang trí
+  scale_y_continuous(labels = scales::percent_format()) +
+  scale_fill_manual(values = colors_health) +
+  labs(
+    title = "Tương tác giữa Béo phì (BMI) và Cholesterol lên Tiểu đường",
+    x = "Nhóm chỉ số khối cơ thể (BMI)",
+    y = "Tỷ lệ phân bố (%)",
+    fill = "Trạng thái bệnh"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "bottom",
+    panel.border = element_rect(color = "grey", fill = NA),
+    strip.text = element_text(size = 11, face = "bold"),
+    strip.background = element_rect(fill = "#f0f0f0"),
+    axis.text.x = element_text(angle = 30, hjust = 1) # Xoay chữ BMI cho dễ đọc
+  )
+```
+
+
+1. Cholesterol là "Biến nền" quyết định mức độ rủi ro 
+
+- Sự khác biệt giữa hàng trên (Cholesterol Bình thường) và hàng dưới (Cholesterol Cao) là cực kỳ lớn:
+
+  - Ở nhóm Cholesterol bình thường (Hàng trên): Ngay cả khi một người bị Béo phì (Obese), tỷ lệ mắc tiểu đường (màu đỏ) vẫn ở mức kiểm soát được (chỉ khoảng 15-20%). Màu xanh (khỏe mạnh) vẫn chiếm đa số.
+  
+  - Ở nhóm Cholesterol cao (Hàng dưới): Mức "sàn" rủi ro tăng vọt. Ngay cả những người có Cân nặng bình thường (Normal) nhưng Cholesterol cao cũng có tỷ lệ mắc bệnh ngang ngửa hoặc cao hơn những người Béo phì mà Cholesterol thấp.
+  
+  - Nhận định: Tình trạng rối loạn mỡ máu (High Cholesterol) nguy hiểm hơn đơn thuần là thừa cân. Nó biến một người có vẻ ngoài bình thường thành đối tượng nguy cơ cao.
+  
+2. Xu hướng tỷ lệ thuận của BMI 
+
+- Trong cùng một nhóm Cholesterol, quy luật rất rõ ràng:
+
+  - Trục hoành đi từ trái sang phải (Underweight $\to$ Obese), phần màu đỏ (Diabetes) mở rộng dần ra.
+  
+  - Đặc biệt ở nhóm Obese (Béo phì), cột màu đỏ luôn cao nhất trong hàng của mình. Điều này khẳng định béo phì vẫn là một yếu tố nguy cơ độc lập mạnh mẽ.
+  
+3. Phát hiện bất ngờ: Nghịch lý ở nhóm "Thiếu cân" (Underweight)
+
+- Chú ý đến nhóm Underweight ở hàng dưới (High Cholesterol):
+
+  - Tỷ lệ mắc bệnh (màu đỏ) ở nhóm này không hề thấp, thậm chí ở Nam giới (góc dưới bên trái của ô Nam), tỷ lệ này còn cao hơn cả nhóm cân nặng bình thường (Normal).
+  
+  - Insight sâu: Điều này gợi ý về hiện tượng "Gầy nhưng rối loạn chuyển hóa". Một người gầy gò nhưng ăn uống kém lành mạnh hoặc cơ địa mỡ máu cao vẫn có nguy cơ tiểu đường rất lớn, phá vỡ quan niệm "Gầy là khỏe".
+  
+4. Sự cộng hưởng cực đại
+
+- Khu vực rủi ro cao nhất: Tập trung ở giao điểm của Béo phì (Obese) và Cholesterol Cao.
+
+- Tính chất khuếch đại:
+
+  - Khi so sánh giữa hàng trên (Cholesterol Bình thường) và hàng dưới (Cholesterol Cao) tại cùng cột Obese, ta thấy vùng màu đỏ (Diabetes) mở rộng gấp đôi.
+
+  - Điều này cho thấy: Cholesterol cao không chỉ là một yếu tố cộng thêm, mà nó đóng vai trò "nhân đôi" tác hại của việc thừa cân. Những người vừa béo phì vừa mỡ máu cao chịu áp lực chuyển hóa nặng nề nhất.
+  
+5. Khác biệt Giới tính 
+
+  - Nam giới "nhạy" với Cholesterol hơn:
+
+    - Nhìn vào nhóm Thiếu cân (Underweight) và Bình thường (Normal) ở hàng Cholesterol Cao: Trong khi ở Nữ giới, tỷ lệ tiểu đường (màu đỏ) rất thấp, thì ở Nam giới, vạch màu đỏ đã xuất hiện rõ rệt và chiếm tỷ trọng đáng kể.
+
+    - Ý nghĩa: Nam giới có nguy cơ mắc tiểu đường do rối loạn mỡ máu ngay cả khi họ không béo. Cơ chế bảo vệ của nam giới trước Cholesterol kém hơn nữ giới.
+
+  - Sự đồng nhất ở nhóm rủi ro cao:
+
+    - Khi đã đến mức Béo phì (Obese) + Cholesterol cao, sự khác biệt giới tính bị xóa nhòa. Lúc này, gánh nặng bệnh lý quá lớn khiến cả Nam và Nữ đều đối mặt với tỷ lệ bệnh tương đương nhau (khoảng 40%).
+
+
+
+```{r}
+# BMI_Group + HighBP + HighChol
+# Gán thêm nhãn Huyết áp
+df_metabolic <- df_cohort %>%
+  mutate(
+    HighBP_Label = factor(HighBP, levels = c(0, 1), 
+                          labels = c("Huyết áp: Bình thường", "Huyết áp: Cao"))
+  )
+
+# Tính toán
+cross_tab_metabolic <- df_metabolic %>%
+  group_by(BMI_Group, HighBP_Label, HighChol_Label, Diabetes_Label) %>%
+  summarise(Count = n(), .groups = 'drop') %>%
+  group_by(BMI_Group, HighBP_Label, HighChol_Label) %>%
+  mutate(
+    Total_In_Group = sum(Count),
+    Percentage = Count / Total_In_Group
+  )
+
+# Vẽ biểu đồ
+ggplot(cross_tab_metabolic, aes(x = BMI_Group, y = Percentage, fill = Diabetes_Label)) +
+  geom_col(position = "fill", width = 0.7) + 
+  
+  # So sánh người có Mỡ máu cao (Dòng) và Huyết áp cao (Cột)
+  facet_grid(HighChol_Label ~ HighBP_Label,
+             labeller = label_wrap_gen(width = 13)) +
+  
+  scale_y_continuous(labels = scales::percent_format()) +
+  scale_fill_manual(values = colors_health) +
+  labs(
+    title = "Hội chứng chuyển hóa: Tác động cộng hưởng BMI - Huyết áp - Mỡ máu",
+    x = "Nhóm BMI",
+    y = "Tỷ lệ (%)",
+    fill = "Trạng thái bệnh"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "bottom",
+    panel.border = element_rect(color = "black", fill = NA, size = 1), 
+    strip.text = element_text(size = 12, face = "bold", color = "darkblue"),
+    strip.background = element_rect(fill = "#e6f0ff"),
+    axis.text.x = element_text(angle = 30, hjust = 1)
+  )
+```
+
+
+1. "Vùng an toàn" (Góc trên bên trái: Huyết áp & Cholesterol đều Bình thường)
+
+- Quan sát: Đây là kịch bản tốt nhất. Ngay cả khi chỉ số BMI đạt mức Béo phì (Obese), tỷ lệ mắc tiểu đường (màu đỏ) vẫn được giữ ở mức tương đối thấp (thấp hơn nhiều so với các ô còn lại).
+
+- Insight: Điều này củng cố khái niệm "Béo phì chuyển hóa lành mạnh" (Metabolically Healthy Obesity). Nếu một người béo phì nhưng giữ được huyết áp và mỡ máu ổn định, nguy cơ tiểu đường của họ thấp hơn đáng kể so với những người gầy nhưng có bệnh nền.
+
+2. "Vùng nguy hiểm nhất" (Góc dưới bên phải: Huyết áp Cao + Cholesterol Cao)
+
+- Quan sát: Đây là hiện thân của Hội chứng chuyển hóa. Màu đỏ (Tiểu đường) chiếm tỷ trọng áp đảo ở mọi nhóm BMI.
+
+- Tác động cộng hưởng: Tại nhóm Obese của ô này, tỷ lệ tiểu đường bùng nổ (ước lượng khoảng 40-50%). Đây là mức rủi ro cao nhất trong toàn bộ tập dữ liệu.
+
+- Đáng báo động: Ngay cả những người Thiếu cân (Underweight) hoặc Bình thường (Normal) ở ô này cũng có tỷ lệ mắc bệnh cao hơn cả người Béo phì ở "Vùng an toàn".
+
+3. So sánh Tác động: Sức khỏe bên trong vs. Hình thể bên ngoài
+
+Biểu đồ này cho phép ta thực hiện một so sánh chéo đắt giá:
+
+- So sánh Người Béo phì ở ô "Huyết áp & Mỡ máu tốt" (Góc trên trái) Với Người cân nặng Bình thường ở ô "Huyết áp & Mỡ máu cao" (Góc dưới phải).
+
+- Kết quả: Người có cân nặng bình thường nhưng rối loạn chuyển hóa (High BP + High Chol) có tỷ lệ mắc bệnh CAO HƠN người béo phì mà chuyển hóa tốt.
+
+- Kết luận cốt lõi: Các chỉ số sinh hóa bên trong (Huyết áp, Cholesterol) là yếu tố dự báo bệnh Tiểu đường chính xác và mạnh mẽ hơn chỉ số hình thể bên ngoài (BMI).
+
+4. Vai trò của từng yếu tố cộng thêm
+
+- Chỉ có Huyết áp cao (Góc trên phải): Nguy cơ tăng lên một bậc so với bình thường.
+
+- Chỉ có Cholesterol cao (Góc dưới trái): Nguy cơ cũng tăng tương đương hoặc nhỉnh hơn một chút so với nhóm chỉ cao huyết áp.
+
+- Có cả hai (Góc dưới phải): Nguy cơ không phải là phép cộng mà là phép nhân. Sự kết hợp của hai yếu tố này phá hủy cơ chế phòng vệ của cơ thể trước bệnh tiểu đường cực kỳ mạnh mẽ.
+
+### Phân tích Bất bình đẳng Y tế (Heatmap Income x Education)
+
+```{r}
+# Gom nhóm theo từng cặp (Income, Education) và tính % bị Tiểu đường
+socio_heatmap_data <- df %>%
+  # Nhóm theo Mức thu nhập và Học vấn
+  group_by(Income, Education) %>%
+  summarise(
+    Total_People = n(),
+    Diabetes_Cases = sum(Diabetes_012 %in% c(1, 2)),
+    Prevalence = (Diabetes_Cases / Total_People) * 100,
+    .groups = 'drop'
+  )
+
+# Trực quan hóa bằng heatmap
+# Mục tiêu: Màu càng Đậm = Tỷ lệ bệnh càng Cao
+ggplot(socio_heatmap_data, aes(x = factor(Education), y = factor(Income), fill = Prevalence)) +
+  # Vẽ các ô màu
+  geom_tile(color = "white", lwd = 0.5) + 
+  # Hiển thị con số % cụ thể lên từng ô để dễ đọc
+  geom_text(aes(label = round(Prevalence, 1)), color = "black", size = 3) +
+  # Thiết lập thang màu: Từ Xanh nhạt (Ít bệnh) -> Đỏ đậm (Nhiều bệnh)
+  scale_fill_gradient(low = "#ebf4f9", high = "#b30000", name = "Tỷ lệ Tiểu đường (%)") +
+  # Trang trí biểu đồ
+  labs(
+    title = "Bản đồ Bất bình đẳng Sức khỏe: Thu nhập & Học vấn",
+    subtitle = "Tỷ lệ mắc bệnh Tiểu đường tập trung ở nhóm yếu thế nào?",
+    x = "Trình độ Học vấn (1: Thấp -> 6: Cao)",
+    y = "Mức Thu nhập (1: Thấp -> 8: Cao)",
+    caption = "Số liệu trong ô thể hiện % người mắc bệnh Tiểu đường"
+  ) +
+  theme_minimal() +
+  theme(
+    panel.grid = element_blank(), 
+    axis.text = element_text(size = 10, face = "bold"),
+    plot.title = element_text(size = 14, face = "bold"),
+    legend.position = "right"
+  )
+
+# Tính toán chênh lệch giữa nhóm "Thấp nhất" và nhóm "Cao nhất" để lấy dẫn chứng
+gap_analysis <- df %>%
+  mutate(Group_SES = case_when(
+    Income <= 2 & Education <= 2 ~ "Nhóm Yếu thế (Low SES)",
+    Income >= 7 & Education >= 5 ~ "Nhóm Ưu thế (High SES)",
+    TRUE ~ "Nhóm Trung gian"
+  )) %>%
+  filter(Group_SES != "Nhóm Trung gian") %>%
+  group_by(Group_SES) %>%
+  summarise(
+    Avg_Diabetes_Rate = mean(Diabetes_012 == 2) * 100
+  )
+print(gap_analysis)
+```
+
+
+1. Xác nhận sự tồn tại của "Vùng trũng Sức khỏe": 
+
+- Có sự phân hóa giai cấp rõ rệt trong gánh nặng bệnh tật. Bệnh tiểu đường tập trung dày đặc ở nhóm "Yếu thế" (Góc dưới bên trái biểu đồ - màu đỏ đậm) và giảm dần đều khi di chuyển về phía nhóm "Ưu thế" (Góc trên bên phải - màu nhạt).
+
+2. Bằng chứng định lượng về sự chênh lệch:
+
+- Chênh lệch gấp ~3.5 lần: Nhóm Yếu thế (Thu nhập thấp + Học vấn thấp) có tỷ lệ mắc bệnh lên tới 36.9%, trong khi nhóm Ưu thế chỉ là 10.7%. Đây là một khoảng cách khổng lồ về rủi ro sức khỏe.
+
+- Đỉnh điểm rủi ro: Tại nhóm cùng cực nhất (Thu nhập mức 1 + Học vấn mức 1), tỷ lệ mắc bệnh đạt đỉnh điểm 41.7%.
+
+3. Tác động "Lá chắn kép":
+
+- Cả Thu nhập và Học vấn đều đóng vai trò là "lá chắn" bảo vệ độc lập. Khi xét theo từng trục (dọc hoặc ngang), tỷ lệ bệnh đều giảm khi các chỉ số này tăng lên.
+
+- Tuy nhiên, sự cộng hưởng của việc thiếu cả hai (vừa nghèo vừa thiếu kiến thức) tạo ra nguy cơ bùng nổ, khẳng định rằng nghèo đói và thiếu giáo dục là "đồng phạm" chính gây ra bệnh tật.
+
+4. Biến động ngoại lai tại nhóm "Thu nhập cao - Học vấn thấp":
+
+- Sự thiếu nhất quán trong xu hướng giảm bệnh ở dải thu nhập 5-8 (đặc biệt tại cột Học vấn 1) chủ yếu do nhiễu thống kê vì cỡ mẫu nhỏ (nhóm đối tượng cực giàu nhưng học vấn rất thấp là cực hiếm).
+
+- Bên cạnh đó, hiện tượng này còn phản ánh yếu tố nhiễu do tuổi tác (người cao tuổi thường tích lũy tài sản lớn nhưng học vấn hạn chế) và nghịch lý lối sống (dư giả tài chính để tiêu thụ nhưng thiếu kiến thức y tế để kiểm soát), tạo nên tỷ lệ bệnh cao bất thường ở nhóm thiểu số này.
+
+
+### Phân tích Nhóm Đặc tính Kết hợp
+
+```{r}
+df_profiles <- df %>%
+  mutate(Risk_Persona = case_when(
+    # --- NHÓM 1: BỆNH LÝ NGHIÊM TRỌNG ---
+    # Đặc điểm: Đã từng bị Đột quỵ HOẶC Bệnh tim + Có thêm bệnh nền (Huyết áp/Mỡ máu)
+    (Stroke == 1 | HeartDiseaseorAttack == 1) & (HighBP == 1 | HighChol == 1) 
+      ~ "P_Critical: Đa bệnh nền nghiêm trọng",
+
+    # --- NHÓM 2: HỘI CHỨNG CHUYỂN HÓA ---
+    # Đặc điểm: "Tam giác quỷ" (Huyết áp cao + Mỡ máu cao + Béo phì)
+    HighBP == 1 & HighChol == 1 & BMI >= 30 
+      ~ "P_Metabolic: Hội chứng chuyển hóa",
+
+    # --- NHÓM 3: RÀO CẢN Y TẾ ---
+    # Đặc điểm: Không có bảo hiểm HOẶC Không đi khám được vì nghèo
+    AnyHealthcare == 0 | NoDocbcCost == 1 
+      ~ "P_Barrier: Rào cản Y tế & Chi phí",
+
+    # --- NHÓM 4: ĐỊA VỊ XÃ HỘI CAO ---
+    # Đặc điểm: Thu nhập cao + Học vấn cao + Có bảo hiểm
+    Income >= 7 & Education >= 5 & AnyHealthcare == 1 
+      ~ "P_Elite: Địa vị cao",
+
+    # --- NHÓM 5: BẪY ĐÓI NGHÈO ---
+    # Đặc điểm: Thu nhập thấp + Hút thuốc + Thừa cân
+    Income <= 4 & Smoker == 1 & BMI >= 25 
+      ~ "P_Vulnerable: Thu nhập thấp & Lối sống tệ",
+
+    # --- NHÓM 6: NGƯỜI GIÀ YẾU THẾ ---
+    # Đặc điểm: Tuổi cao + Sức khỏe tự đánh giá kém
+    Age >= 10 & GenHlth >= 4 
+      ~ "P_Elderly: Cao tuổi & Sức khỏe kém",
+
+    # --- NHÓM 7: THANH NIÊN LƯỜI VẬN ĐỘNG ---
+    Age < 6 & PhysActivity == 0 
+      ~ "P_LazyYoung: Trẻ & Lười vận động",
+
+    # --- NHÓM 8: LÀNH MẠNH ---
+    HighBP == 0 & HighChol == 0 & BMI < 25 & Smoker == 0 & PhysActivity == 1 
+      ~ "P_Healthy: Nhóm Lành mạnh",
+
+    # Các trường hợp còn lại
+    TRUE ~ "Nhóm Trung bình/Khác"
+  )) %>%
+  # Lọc bỏ nhóm "Khác" để báo cáo tập trung hơn
+  filter(Risk_Persona != "Nhóm Trung bình/Khác")
+
+# Xem trước số lượng từng nhóm
+table(df_profiles$Risk_Persona)
+
+# Đánh giá chỉ số chi tiết cho từng nhóm
+profile_evaluation <- df_profiles %>%
+  group_by(Risk_Persona) %>%
+  summarise(
+    Population_Size = n(), # Quy mô nhóm
+    
+    # Tỷ lệ mắc bệnh Tiểu đường (Code 2) 
+    Diabetes_Prevalence = mean(Diabetes_012 == "2") * 100, 
+    
+    # Tỷ lệ Tiền tiểu đường (Code 1)
+    Pre_Diabetes_Rate = mean(Diabetes_012 == "1") * 100,
+    
+    # Điểm sức khỏe trung bình
+    Avg_GenHlth = mean(as.numeric(GenHlth)),
+    
+    # Tỷ lệ có bảo hiểm 
+    Insured_Rate = mean(as.numeric(as.character(AnyHealthcare))) * 100
+  ) %>%
+  # Sắp xếp từ Nguy hiểm nhất -> Ít nguy hiểm nhất
+  arrange(desc(Diabetes_Prevalence))
+
+# Hiển thị bảng số liệu
+knitr::kable(profile_evaluation)
+
+# Trực quan hóa
+ggplot(profile_evaluation, aes(x = reorder(Risk_Persona, Diabetes_Prevalence), 
+                               y = Diabetes_Prevalence, 
+                               fill = Risk_Persona)) +
+  # Vẽ cột
+  geom_col(width = 0.7, alpha = 0.9) +
+  
+  # Thêm nhãn số liệu (VD: 45.2%)
+  geom_text(aes(label = paste0(round(Diabetes_Prevalence, 1), "%")), 
+            hjust = -0.1, size = 3.5, fontface = "bold") +
+  
+  # Tô màu theo nhóm ý nghĩa (Tùy chỉnh màu thủ công cho đẹp)
+  scale_fill_manual(values = c(
+    "P_Critical: Đa bệnh nền nghiêm trọng" = "#800000", 
+    "P_Metabolic: Hội chứng chuyển hóa" = "#CC0000",    
+    "P_Elderly: Cao tuổi & Sức khỏe kém" = "#FF6666",   
+    "P_Barrier: Rào cản Y tế & Chi phí" = "#FF9933",   
+    "P_Vulnerable: Thu nhập thấp & Lối sống tệ" = "#E6B800", 
+    "P_LazyYoung: Trẻ & Lười vận động" = "#999933",     
+    "P_Elite: Địa vị cao" = "#3366CC",       
+    "P_Healthy: Nhóm Lành mạnh" = "#009900" 
+  )) +
+  
+  # Xoay ngang và trang trí
+  coord_flip() + 
+  scale_y_continuous(limits = c(0, max(profile_evaluation$Diabetes_Prevalence) * 1.15)) +
+  labs(
+    title = "Phân tầng Rủi ro: Nhóm nào cần can thiệp khẩn cấp?",
+    x = NULL,
+    y = "Tỷ lệ mắc Tiểu đường (%)",
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "none", 
+    axis.text.y = element_text(size = 10, face = "bold", color = "black"),
+    plot.title = element_text(size = 11, face = "bold"),
+    panel.grid.major.y = element_blank()
+  )
+```
+
+
+1. Nhận xét Tổng quan
+
+- Việc phân chia đối tượng theo đặc điểm rủi ro (Risk Persona) đã mang lại hiệu quả phân tầng rất rõ rệt. Tỷ lệ mắc bệnh Tiểu đường dao động cực lớn, từ mức thấp nhất là 2.3% (Nhóm Lành mạnh) lên đến mức báo động 36.9% (Nhóm Hội chứng chuyển hóa). Điều này khẳng định rằng các yếu tố như BMI, huyết áp, mỡ máu và tuổi tác là những định tố mạnh mẽ nhất đối với bệnh lý này.
+
+2. Phân tích Chi tiết từng nhóm
+
+A. Nhóm "Báo động Đỏ" - Cần Can thiệp Lâm sàng Khẩn cấp
+
+- P_Metabolic (Hội chứng chuyển hóa): Đây là nhóm có tỷ lệ mắc bệnh cao nhất (36.9%). Đáng chú ý, tỷ lệ này còn cao hơn cả nhóm đã có biến cố tim mạch/đột quỵ (P_Critical - 34%). Điều này cho thấy sự kết hợp của "Tam giác quỷ" (Béo phì + Cao huyết áp + Mỡ máu) là yếu tố dự báo nguy cơ mạnh nhất.
+
+  - Đặc điểm: Dân số nhóm này khá lớn (hơn 21.000 người), đòi hỏi nguồn lực y tế lớn để quản lý.
+
+- P_Critical (Đa bệnh nền nghiêm trọng): Đứng thứ 2 với tỷ lệ 34%. Nhóm này có tỷ lệ bảo hiểm y tế rất cao (~96.6%), phản ánh việc họ đã và đang nằm trong hệ thống quản lý bệnh mạn tính do các biến cố sức khỏe trước đó.
+
+B. Nhóm Yếu thế & Xã hội - Cần Chính sách Hỗ trợ
+
+- P_Elderly (Cao tuổi & Sức khỏe kém): Tỷ lệ mắc bệnh là 27.4%. Điểm đáng lưu ý nhất ở nhóm này là chỉ số Avg_GenHlth (Sức khỏe tự đánh giá) ở mức 4.23/5 - mức tệ nhất trong tất cả các nhóm. Dù 100% có bảo hiểm, nhưng chất lượng cuộc sống của họ rất thấp, cần chú trọng chăm sóc giảm nhẹ và hỗ trợ sinh hoạt.
+
+- P_Vulnerable (Thu nhập thấp & Lối sống tệ): Tỷ lệ mắc bệnh xấp xỉ 20%. Dù nguy cơ thấp hơn nhóm bệnh lý, nhưng đây là nhóm chịu tác động kép của nghèo đói và hành vi sức khỏe kém. Tỷ lệ bảo hiểm 100% (có thể do chính sách trợ cấp xã hội) là một tín hiệu tốt để tiếp cận điều trị.
+
+C. "Điểm mù" của hệ thống Y tế
+
+- P_Barrier (Rào cản Y tế & Chi phí): Tỷ lệ mắc bệnh ghi nhận là 9.5%. Tuy nhiên, con số này có thể là "phần nổi của tảng băng chìm".
+
+  - Vấn đề nghiêm trọng: Tỷ lệ có bảo hiểm (Insured_Rate) của nhóm này chỉ đạt 54.4% - thấp kỷ lục so với các nhóm khác (thường >90%). Rủi ro: Rất nhiều người trong nhóm này có thể đang mắc bệnh nhưng không được chẩn đoán (Undiagnosed) vì họ không thể đi khám do rào cản chi phí.
+
+D. Vai trò của Lối sống và Địa vị
+
+- P_Elite (Địa vị cao) vs. P_Healthy (Lành mạnh):
+
+  - Nhóm P_Elite (Giàu có, học vấn cao) có tỷ lệ bệnh là 7.5%.
+
+  - Nhóm P_Healthy (Lối sống lành mạnh, không thuốc lá, vận động) chỉ có tỷ lệ 2.3%.
+
+  - Kết luận: Tiền bạc và địa vị có giúp giảm nguy cơ bệnh so với mức trung bình, nhưng lối sống lành mạnh mới là "vắc-xin" hiệu quả nhất. Người giàu vẫn có nguy cơ mắc bệnh cao gấp 3 lần người có lối sống lành mạnh thực sự.
+
+### So sánh Nhóm Chuyển hóa kém (Có vs Không Bệnh nền)
+
+#### Cơ chế Phân tách: Phân tầng Rủi ro trong nhóm Hội chứng Chuyển hóa
+
+Để đánh giá chính xác tác động của các biến cố tim mạch lên tiến triển của bệnh tiểu đường, chúng ta thực hiện phân tách sâu đối với nhóm đối tượng có nguy cơ cao nhất.
+
+Quy trình xử lý dữ liệu được thực hiện qua 2 bước logic:
+
+##### Bước 1: Xác định "Vùng trũng" 
+Lọc ra tập hợp những người đã mắc **Hội chứng Chuyển hóa (Metabolic Syndrome)**. Đây là những cá nhân hội tụ đủ "Tam giác rủi ro":
+* `HighBP == 1`: Huyết áp cao.
+* `HighChol == 1`: Cholesterol cao.
+* `BMI >= 30`: Béo phì.
+
+##### Bước 2: Phân nhánh dựa trên biến chứng 
+Từ tập hợp trên, chúng ta chia tách thành 2 nhóm nhỏ để so sánh đối chứng:
+
+* **Nhóm 1: Metabolic + Đa bệnh nền (Comorbidities)**
+    * **Điều kiện:** `Stroke == 1` **HOẶC** `HeartDiseaseorAttack == 1`.
+    * **Đặc điểm:** Đây là nhóm **"Hậu quả đã xảy ra"**. Cơ thể họ không chỉ rối loạn chuyển hóa mà đã chịu những tổn thương thực thể nghiêm trọng (Đột quỵ hoặc Bệnh tim). Đây là mức cảnh báo đỏ.
+
+* **Nhóm 2: Metabolic + Chưa biến chứng (Pure)**
+    * **Điều kiện:** `Stroke == 0` **VÀ** `HeartDiseaseorAttack == 0`.
+    * **Đặc điểm:** Đây là nhóm **"Nguy cơ tiềm ẩn"**. Họ mang đầy đủ các yếu tố rủi ro sinh hóa nhưng chưa gặp phải biến cố tim mạch lớn. Đây là "cửa sổ vàng" để can thiệp y tế nhằm ngăn chặn sự chuyển dịch sang Nhóm 1.
+
+> **Mục đích phân tích:** Việc so sánh hai nhóm này giúp trả lời câu hỏi: *"Khi một người bị rối loạn chuyển hóa gặp thêm biến cố tim mạch, xác suất mắc tiểu đường của họ sẽ leo thang như thế nào? (Từ rủi ro cao -> Rủi ro cực đại)"*
+
+
+```{r}
+# Định nghĩa và Phân tách nhóm
+# Lọc ra những người có "Chuyển hóa kém" (HighBP + HighChol + BMI Béo phì)
+# Sau đó chia làm 2 phe dựa trên Bệnh nền (Stroke/HeartDisease)
+df_metabolic_compare <- df %>%
+  # Chỉ lấy những người có Hội chứng chuyển hóa (Metabolic Syndrome)
+  filter(HighBP == 1, HighChol == 1, BMI >= 30) %>%
+  
+  # Phân loại dựa trên Bệnh nền nghiêm trọng
+  mutate(Sub_Group = case_when(
+    # Nhóm 1: Đã có bệnh nền (Tim mạch hoặc Đột quỵ)
+    Stroke == 1 | HeartDiseaseorAttack == 1 ~ "Metabolic + Đa bệnh nền (Comorbidities)",
+    
+    # Nhóm 2: Chưa có bệnh nền (Chỉ bị rối loạn chuyển hóa)
+    Stroke == 0 & HeartDiseaseorAttack == 0 ~ "Metabolic + Chưa biến chứng (Pure)",
+    
+    TRUE ~ NA_character_
+  )) %>%
+  filter(!is.na(Sub_Group))
+
+# Tính toán các chỉ số so sánh
+# So sánh: Tỷ lệ tiểu đường, Tuổi trung bình, Số ngày ốm, và Lối sống
+comparison_stats <- df_metabolic_compare %>%
+  group_by(Sub_Group) %>%
+  summarise(
+    Count = n(), # Quy mô mẫu
+    
+    # Tỷ lệ bệnh mục tiêu
+    Diabetes_Rate = mean(Diabetes_012 == "2") * 100,
+    Pre_Diabetes_Rate = mean(Diabetes_012 == "1") * 100,
+    
+    # Đặc điểm nhân khẩu & Sức khỏe
+    Avg_Age_Group = mean(as.numeric(Age), na.rm = TRUE), # Tuổi trung bình
+    Avg_GenHlth = mean(as.numeric(GenHlth), na.rm = TRUE), # Sức khỏe chung (Càng cao càng tệ)
+    
+    # Yếu tố nguy cơ khác (Để tìm nguyên nhân)
+    Smoker_Rate = mean(Smoker == 1) * 100,
+    PhysActivity_Rate = mean(PhysActivity == 1) * 100
+  )
+
+print(comparison_stats)
+
+# Trực quan hóa so sánh (Biểu đồ cột ghép)
+# Chuyển dữ liệu sang dạng dài (Long format) để vẽ nhiều chỉ số cùng lúc
+plot_data <- comparison_stats %>%
+  dplyr::select(Sub_Group, Diabetes_Rate, Pre_Diabetes_Rate) %>%
+  pivot_longer(cols = -Sub_Group, names_to = "Metric", values_to = "Value") %>%
+  mutate(Metric_Label = case_when(
+    Metric == "Diabetes_Rate" ~ "Tỷ lệ Tiểu đường (%)",
+    Metric == "Pre_Diabetes_Rate" ~ "Tỷ lệ Tiền tiểu đường (%)",
+    TRUE ~ Metric # Giữ nguyên nếu không khớp
+  ))
+
+ggplot(plot_data, aes(x = Sub_Group, y = Value, fill = Sub_Group)) +
+  geom_col(width = 0.6, alpha = 0.9) +
+  
+  # Chia khung theo từng chỉ số so sánh
+  facet_wrap(~Metric_Label, scales = "free_y") +
+  
+  # Hiển thị số liệu
+  geom_text(aes(label = round(Value, 1)), vjust = -0.5, fontface = "bold", size = 3) +
+  
+  # Trang trí
+  scale_fill_manual(values = c("Metabolic + Đa bệnh nền (Comorbidities)" = "#CC0000", # Đỏ đậm
+                               "Metabolic + Chưa biến chứng (Pure)" = "#E69F00")) +   # Vàng cam
+  labs(
+    title = "So sánh Chi tiết trong nhóm 'Hội chứng Chuyển hóa'",
+    x = NULL,
+    y = "Giá trị (%)",
+    fill = "Phân nhóm"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "bottom",
+    strip.text = element_text(size = 11, face = "bold"),
+    axis.text.x = element_blank() 
+  )
+```
+
+
+1. Sự leo thang từ "Rất Xấu" lên "Nguy Kịch" (36.9% $\to$ 49.1%)
+
+- Nhóm "Pure" (Chưa biến chứng tim mạch): Mặc dù chưa bị đột quỵ hay bệnh tim, tỷ lệ mắc tiểu đường đã ở mức rất cao (36.9%). Điều này khẳng định lại rằng chỉ riêng việc hội tụ 3 yếu tố (Huyết áp, Mỡ máu, Béo phì) đã đủ để tạo ra một môi trường cơ thể cực kỳ thuận lợi cho bệnh tiểu đường phát triển.
+
+- Nhóm "Comorbidities" (Đã có biến chứng): Khi bệnh nhân có thêm lịch sử Đột quỵ hoặc Bệnh tim, tỷ lệ tiểu đường vọt lên 49.1%.
+
+- Nhận định: Gần như 1 trong 2 người thuộc nhóm đa bệnh nền này mắc tiểu đường. Đây là bằng chứng cho thấy mối liên kết chặt chẽ hai chiều: Tiểu đường phá hủy tim mạch, và ngược lại, hệ tim mạch suy yếu là dấu hiệu của rối loạn chuyển hóa toàn diện ở giai đoạn cuối.
+
+2. Nghịch lý "Tiền tiểu đường" 
+
+- Có thể thấy tỷ lệ Tiền tiểu đường ở nhóm "Đa bệnh nền" (3.4%) lại thấp hơn nhóm "Chưa biến chứng" (3.8%).
+
+- Giải thích: Đây không phải là dấu hiệu tốt, mà là biểu hiện của sự chuyển dịch mô hình bệnh tật 
+
+  - Ở nhóm Đa bệnh nền, bệnh nhân không còn "cơ hội" ở lại giai đoạn Tiền tiểu đường nữa. Họ đã trượt dốc thẳng sang giai đoạn Tiểu đường thực sự (cột đỏ cao vọt).
+  
+  - Tức là: Số lượng người Tiền tiểu đường giảm đi vì họ đã chuyển hết sang nhóm mắc bệnh.
+  
+3. Ý nghĩa "Cửa sổ cơ hội" 
+
+- Nhóm "Metabolic + Chưa biến chứng (Pure)" chính là đối tượng vàng để can thiệp y tế.
+
+- Họ đã có nguy cơ rất cao (36.9% bị bệnh), NHƯNG họ chưa chịu các tổn thương tim mạch vĩnh viễn (Đột quỵ/Tim).
+
+- Khuyến nghị: Nếu can thiệp giảm cân và kiểm soát mỡ máu ngay tại giai đoạn "Pure" (cột vàng), ta không chỉ giảm tỷ lệ tiểu đường mà quan trọng hơn là ngăn chặn họ bước sang cột đỏ (nhóm Comorbidities) - nơi tỷ lệ tử vong và chi phí y tế tăng phi mã.
+
+## PHÂN TÍCH TẦM QUAN TRỌNG ĐẶC TRƯNG
+
+1. Sử dụng Random Forest để đánh giá tầm quan trọng của đặc trưng (Feature Importance). Thuật toán này có ưu điểm là phát hiện được các mối quan hệ phi tuyến tính và tương tác phức tạp mà các mô hình hồi quy tuyến tính (Linear/Logistic) có thể bỏ sót. Ngoài ra mô hình Random Forest còn có các ưu điểm sau: 
+
+  - Không cần giả định về phân phối: Không yêu cầu dữ liệu phải tuân theo phân phối chuẩn (Normal distribution).
+
+  - Không cần chuẩn hóa (Scaling/Normalization): Không cần phải đưa các biến về cùng một thang đo (ví dụ: Income là 1-8, BMI là 15-50). RF hoạt động dựa trên các quy tắc "nếu... thì..." (cắt nhánh) nên độ lớn giá trị không ảnh hưởng đến độ hội tụ.
+
+  - Chấp nhận đa cộng tuyến (Multicollinearity): RF xử lý tốt các biến tương quan cao (mặc dù nó có thể làm giảm Feature Importance của các biến cạnh tranh nhau, nhưng khả năng dự báo tổng thể không bị ảnh hưởng nhiều).
+
+2. Vấn đề mất cân bằng dữ liệu (Imbalanced Data)
+
+  - Thực tế: Nhóm "No Diabetes" chiếm đa số áp đảo (~85%), "Pre-Diabetes" rất ít (~2-3%).
+
+  - Hậu quả: Nếu để mặc định, Random Forest sẽ tối ưu hóa độ chính xác tổng thể (Accuracy) bằng cách dự đoán tất cả mọi người đều "Không bị bệnh".
+  
+  - Kết quả: Accuracy lên tới 85% (rất cao), nhưng độ nhạy (Sensitivity) cho nhóm Pre-Diabetes sẽ bằng 0.
+  
+  - Feature Importance sẽ bị sai lệch: Các biến giúp nhận diện Pre-Diabetes sẽ bị đánh giá thấp vì mô hình "lờ" nhóm này đi.
+  
+  - Hướng xử lí: Để khắc phục, ta can thiệp theo 2 hướng chính:
+    
+    - Random Forest với Cân bằng Dữ liệu (Stratified Sampling):
+    
+      - Cơ chế: Thay vì lấy mẫu ngẫu nhiên hoàn toàn (Random Bootstrap), kỹ thuật này ép buộc mỗi Cây quyết định (Decision Tree) trong rừng phải học trên một tập dữ liệu con có tỷ lệ cân bằng (ví dụ: 50% Bệnh - 50% Khỏe).
+      
+      - Tác dụng: Mặc dù dữ liệu gốc bị lệch, nhưng đối với từng cây lẻ, nó đang nhìn thấy một "thế giới cân bằng". Kết quả dự đoán cuối cùng (bầu cử số đông) sẽ công bằng hơn cho nhóm thiểu số.
+    
+    - Random Forest với Trọng số Lớp (Class Weighting):
+    
+      - Cơ chế: Giữ nguyên dữ liệu gốc nhưng thay đổi hàm mục tiêu của thuật toán. Ta gán "trọng số phạt" (Penalty Weight) cao hơn cho nhóm thiểu số.
+      
+      - Ví dụ: Nếu nhóm Bệnh ít hơn nhóm Khỏe 10 lần, ta thiết lập hình phạt khi dự đoán sai 1 ca bệnh sẽ "đau" gấp 10 lần so với dự đoán sai 1 ca khỏe.
+      
+      - Tác dụng: Buộc mô hình phải "cẩn trọng" và ưu tiên tìm kiếm các đặc điểm của nhóm Pre-Diabetes để tránh bị phạt nặng, thay vì chỉ chạy theo thành tích số đông.
+      
+
+### Random Forest với Cân bằng Dữ liệu (Stratified Sampling)
+
+```{r}
+set.seed(123)
+
+# Encoding biến SES_level
+df <- df %>%
+  mutate(SES_level_encoded = case_when(
+    SES_level == "Low SES"    ~ 1,  
+    SES_level == "Middle SES" ~ 2,  
+    SES_level == "High SES"   ~ 3,  
+    TRUE ~ NA_real_                 
+  ))
+
+# Loại bỏ biến thừa
+vars_to_remove <- c("Diabetes_012", "BMI_Group", "SES_level") 
+df_rf_prep <- df[, !(names(df) %in% vars_to_remove)]
+
+# Kiểm tra số lượng mẫu thực tế của từng nhóm để quyết định cỡ mẫu
+# Mục đích: Tìm nhóm nhỏ nhất (Minority Class)
+sample_counts <- table(df_rf_prep$Diabetes_Label)
+cat(">>> Số lượng mẫu gốc:\n")
+print(sample_counts)
+
+# Xác định kích thước mẫu cho Stratified Sampling
+# Ta sẽ lấy số lượng mẫu bằng với nhóm nhỏ nhất 
+min_sample_size <- min(sample_counts)
+
+# Tạo vector sampsize 
+# Lấy số lượng bằng nhau cho cả 3 nhóm để công bằng tuyệt đối
+sampsize_vector <- c("No Diabetes" = min_sample_size, 
+                     "Pre-Diabetes" = min_sample_size, 
+                     "Diabetes" = min_sample_size)
+
+cat("\n>>> Cấu hình mẫu cho mỗi cây (Stratified Sampling):\n")
+print(sampsize_vector)
+
+# Lấy mẫu train/test 
+# Ở đây ta chạy trực tiếp nhưng giới hạn số cây để nhanh
+
+rf_model_balanced <- randomForest(Diabetes_Label ~ ., 
+                                  data = df_rf_prep, 
+                                  ntree = 100, 
+                                  importance = TRUE,
+                                  na.action = na.omit,
+                                  # --- THAM SỐ QUAN TRỌNG NHẤT ---
+                                  strata = df_rf_prep$Diabetes_Label, # Phân tầng theo biến mục tiêu
+                                  sampsize = sampsize_vector          # Ép buộc lấy mẫu cân bằng
+                                  # -------------------------------
+                                  )
+
+# Xem kết quả
+importance_df <- as.data.frame(importance(rf_model_balanced))
+importance_df$Feature <- rownames(importance_df)
+
+# Sắp xếp
+ranking_df <- importance_df %>%
+  dplyr::select(Feature, MeanDecreaseGini, MeanDecreaseAccuracy) %>%
+  arrange(desc(MeanDecreaseGini))
+
+print(head(ranking_df, 5))
+
+# Đánh giá hiệu quả
+# Xem ma trận nhầm lẫn (Confusion Matrix) nội bộ của RF
+print(rf_model_balanced$confusion)
+```
+
+
+### Random Forest với Class Weighting (Cost-Sensitive Learning)
+
+```{r}
+# Tính trọng số
+# Nguyên tắc: Nhóm càng ít mẫu, trọng số càng cao.
+# Công thức: Weight = Tổng mẫu / Số mẫu của nhóm đó
+
+# Lấy bảng tần suất của dữ liệu gốc
+freq_table <- table(df$Diabetes_Label)
+print(">>> Số lượng mẫu gốc:")
+print(freq_table)
+
+# Tính trọng số nghịch đảo
+class_weights <- 1 / freq_table
+
+# Chuẩn hóa trọng số 
+# Ở đây ta giữ nguyên tỷ lệ nghịch đảo
+class_weights <- class_weights / sum(class_weights)
+
+print(">>> Trọng số đã tính toán (Class Weights):")
+print(class_weights)
+
+# Thiết lập ngưỡng bỏ phiếu
+# Mặc định RF chọn nhóm có > 33.3% số phiếu (1/3).
+# Với dữ liệu mất cân bằng, ta cần hạ thấp ngưỡng cho nhóm Pre-Diabetes.
+# Ví dụ: Chỉ cần 10% cây dự đoán là Pre-Diabetes thì ta đã kết luận là có bệnh.
+
+# Quy tắc kinh nghiệm: Cutoff tỷ lệ thuận với số lượng mẫu (ngược với trọng số)
+# Nhóm nào đông thì cần nhiều phiếu mới được bầu, nhóm nào ít thì cần ít phiếu.
+cutoff_rates <- as.vector(freq_table / sum(freq_table))
+print(">>> Ngưỡng bỏ phiếu (Cutoff):")
+print(cutoff_rates)
+
+# Loại bỏ biến thừa 
+df_clean_for_model <- df %>% dplyr::select(-Diabetes_012, -BMI_Group, -SES_level)
+
+# Huấn luyện mô hình
+set.seed(123)
+
+# Lấy mẫu huấn luyện 
+train_idx <- createDataPartition(df_clean_for_model$Diabetes_Label, p = 0.2, list = FALSE)
+df_train_weighted <- df_clean_for_model[train_idx, ]
+
+rf_weighted <- randomForest(Diabetes_Label ~ ., 
+                            data = df_train_weighted,
+                            ntree = 100,
+                            importance = TRUE,
+                            na.action = na.omit,
+                            # --- THAM SỐ TRỌNG SỐ ---
+                            classwt = class_weights, # Gán trọng số ưu tiên
+                            cutoff = cutoff_rates    # Điều chỉnh ngưỡng bầu cử
+                            # ------------------------
+                            )
+
+# Đánh giá kết quả
+print(rf_weighted$confusion)
+
+# Trích xuất lại Feature Importance để xem có thay đổi không
+importance_df <- as.data.frame(importance(rf_weighted))
+importance_df$Feature <- rownames(importance_df)
+
+top_features <- importance_df %>%
+  dplyr::select(Feature, MeanDecreaseGini) %>%
+  arrange(desc(MeanDecreaseGini)) %>%
+  head(5)
+
+print(top_features)
+```
+
+
+1. Đánh giá Hiệu suất Dự báo (Confusion Matrix)
+
+- Mô hình A: Class Weighting (Gán trọng số phạt - Ưu tiên chọn)
+
+  - Khả năng phát hiện bệnh (Recall): Đạt mức khả quan nhất trong điều kiện dữ liệu khó.
+
+    - Nhóm Pre-Diabetes: Tỷ lệ bỏ sót giảm xuống còn 49% (so với >80% của các mô hình thông thường). Điều này có nghĩa là mô hình đã "bắt" được hơn một nửa số ca bệnh tiềm năng.
+
+    - Nhóm Diabetes: Duy trì khả năng phát hiện tốt (~50%).
+
+  - Sự đánh đổi: Để đạt được độ nhạy này, mô hình trở nên cực kỳ "nhạy cảm", dẫn đến việc gán nhãn nhầm cho 21,387 người khỏe mạnh thành có nguy cơ. Tuy nhiên, trong mô hình sàng lọc sơ cấp, đây là sự đánh đổi chấp nhận được để đảm bảo an toàn.
+
+- Mô hình B: Balanced Sampling (Cân bằng mẫu)
+
+  - Khả năng phát hiện bệnh (Recall): Kém.
+
+    - Nhóm Pre-Diabetes: Bỏ sót tới 82% ca bệnh. Mô hình quá "thận trọng" và ưu tiên độ chính xác tổng thể (Accuracy) nên đã thất bại trong việc nhận diện nhóm thiểu số này.
+
+  - Kết luận: Mô hình này chỉ phù hợp để khẳng định chẩn đoán (cần độ chính xác cao), không phù hợp để sàng lọc sớm (cần độ nhạy cao).
+
+2. Phân tích Độ quan trọng của Biến (Feature Importance)
+
+Dù hiệu suất dự báo khác nhau một trời một vực, cả hai mô hình đều đồng thuận tuyệt đối về thứ hạng của các yếu tố nguy cơ. Điều này cung cấp những "insight" sinh học cực kỳ giá trị:
+
+  - BMI (Chỉ số khối cơ thể): Là "Vua" của các biến dự báo (Top 1 ở cả 2 mô hình). Về mặt y học, mỡ thừa (đặc biệt là mỡ nội tạng) gây ra tình trạng kháng insulin - cơ chế gốc rễ của bệnh Tiểu đường tuýp 2. Mô hình máy học đã "học" được quy luật này một cách chính xác mà không cần được lập trình trước.
+
+  - metabolic_effort_ratio (Tỷ lệ nỗ lực chuyển hóa): Đứng vị trí số 2. Đây là thành công lớn của bước Kỹ thuật đặc trưng (Feature Engineering). Biến này là sự kết hợp giữa Đầu vào (Ăn rau, Quả, Vận động) và Trạng thái (BMI). Nó cho mô hình biết: "Người này có đang cố gắng sống lành mạnh so với cân nặng của họ không?". Nó nhạy hơn các biến đơn lẻ vì nó bắt được sự tương tác đa chiều.
+  
+  - Age (Tuổi tác): Yếu tố sinh học không thể đảo ngược. Theo thời gian, chức năng tuyến tụy suy giảm tự nhiên và độ nhạy insulin kém đi. Mô hình xác định đây là đường ranh giới cứng để phân tách nhóm nguy cơ cao.
+
+  - Income (Thu nhập): Đại diện cho các yếu tố xã hội. Thu nhập thấp thường đi kèm với chế độ ăn kém chất lượng (nhiều tinh bột/đường rẻ tiền), căng thẳng (stress) và hạn chế tiếp cận y tế. Đây là minh chứng cho thấy tiểu đường là một "bệnh xã hội" chứ không chỉ là bệnh sinh học.
+
+  - PhysHlth (Số ngày sức khỏe thể chất kém): Đây là "tín hiệu cảnh báo" từ cơ thể. Những người bị tiểu đường (hoặc tiền tiểu đường) thường đã bắt đầu cảm thấy mệt mỏi, đau nhức hoặc có các biến chứng nhỏ khiến họ cảm thấy không khỏe nhiều ngày trong tháng. Biến này đóng vai trò như một triệu chứng lâm sàng tổng quát.
+  
+3. Kết quả xếp hạng này có dáng tin cậy không khi mô hình dự báo kém
+
+Sau đây là 3 luận điểm chứng minh kết quả đáng tin cậy:
+
+  - Tính Nhất quán (Consistency): 
+  
+    - Cả hai phương pháp tiếp cận hoàn toàn khác nhau là Class Weighting (Gán trọng số) và Balanced Sampling (Cân bằng mẫu) đều cho ra cùng một danh sách Top 5 với cùng một thứ tự. Khi một kết quả lặp lại ổn định qua nhiều thử nghiệm khác nhau, độ tin cậy của nó rất cao.
+  
+  - Sự tách bạch giữa "Xếp hạng" và "Ngưỡng cắt:
+    
+    - Việc mô hình dự báo sai (Recall thấp/Accuracy thấp) là do nó gặp khó khăn trong việc tìm ra điểm cắt (threshold) chính xác để nói ai bị bệnh, ai không (ví dụ: BMI 29.9 là chưa bệnh, nhưng 30.0 là bệnh -> rất khó).
+
+    - Tuy nhiên, mô hình vẫn nhận thức rất rõ xu hướng (ranking): "BMI càng cao thì nguy cơ càng lớn". Việc nó không vẽ được ranh giới rõ ràng không có nghĩa là nó không biết biến nào đang điều khiển xu hướng đó.
+    
+  - Tính Hợp lý về Y học (Biological Plausibility):
+  
+    - Danh sách Top 5 này hoàn toàn khớp với các nghiên cứu y khoa hiện đại. Nếu mô hình đưa ra một biến vô lý (ví dụ: Education quan trọng hơn BMI) thì mới đáng lo ngại. Việc nó chọn đúng BMI và Tuổi tác cho thấy nó đã "bắt" đúng tín hiệu thực tế từ dữ liệu, chứ không phải bị nhiễu.
+    
+    
+
