@@ -1,0 +1,8 @@
+tidyverse
+ggplot2
+dplyr
+caret
+corrplot
+rmarkdown
+knitr
+e1071
